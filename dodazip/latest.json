@@ -2,12 +2,12 @@
   "version": "0.2.2",
   "releaseDate": "2026-12-07",
   "downloadUrl": "https://download.dodatech.com/dodazip/releases/windows/DodaZip-Setup-v0.2.2.exe",
-  "sha256": "a9de69bf3d3c338e8dce525cb219a01b39d16608c2db83fc55cd647b84bce900",
+  "sha256": "6a067d95b74cc12c275a6975769d448dd8688b7d686ad854746ba5f2465f7800",
   "platforms": {
     "windows": {
       "installer": "https://download.dodatech.com/dodazip/releases/windows/DodaZip-Setup-v0.2.2.exe",
       "portable": "https://download.dodatech.com/dodazip/releases/windows/DodaZip-v0.2.2-windows-x64-portable.zip",
-      "sha256": "a9de69bf3d3c338e8dce525cb219a01b39d16608c2db83fc55cd647b84bce900",
+      "sha256": "6a067d95b74cc12c275a6975769d448dd8688b7d686ad854746ba5f2465f7800",
       "portableSha256": "a4834867c7e0e62333429e8470c80e90d9c945974925973699fc5a54b505ee01"
     },
     "linux": {

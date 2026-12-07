@@ -339,6 +339,11 @@ Section "MainSection" SEC01
   ; Estimate installed size (in KB)
   WriteRegDWORD ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "EstimatedSize" 15000
 
+  ; Add $INSTDIR to User PATH so `dodazip` CLI works from any terminal
+  nsExec::ExecToStack 'powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$$p = [Environment]::GetEnvironmentVariable(\"Path\",\"User\"); $$d = \"$INSTDIR\"; $$parts = if ($$p) { $$p -split \";\" | Where-Object { $$_ -and $$_.TrimEnd(\"\\\") -ine $$d.TrimEnd(\"\\\") } } else { @() }; [Environment]::SetEnvironmentVariable(\"Path\", ((@($$parts) + $$d) -join \";\"), \"User\")"'
+  Pop $0
+  Pop $1
+
   ; Create Uninstaller
   WriteUninstaller "$INSTDIR\uninstall.exe"
 SectionEnd
@@ -414,6 +419,11 @@ Section "Uninstall"
   DeleteRegKey ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_APP_PATHS_KEY}"
   DeleteRegKey ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_DIR_REGKEY}"
   DeleteRegKey ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}"
+
+  ; Remove $INSTDIR from User PATH
+  nsExec::ExecToStack 'powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$$p = [Environment]::GetEnvironmentVariable(\"Path\",\"User\"); if ($$p) { $$d = \"$INSTDIR\".TrimEnd(\"\\\"); $$parts = $$p -split \";\" | Where-Object { $$_ -and $$_.TrimEnd(\"\\\") -ine $$d }; [Environment]::SetEnvironmentVariable(\"Path\", ($$parts -join \";\"), \"User\") }"'
+  Pop $0
+  Pop $1
 
   ; Remove Installation Directory
   RMDir "$INSTDIR"
