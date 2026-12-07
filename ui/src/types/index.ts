@@ -33,6 +33,16 @@ export interface ExtractionOptionsPayload {
   smart_unpack?: boolean | null
 }
 
+export interface UserDirectories {
+  home: string
+  desktop: string
+  documents: string
+  downloads: string
+  pictures: string
+  music: string
+  videos: string
+}
+
 export interface DuplicateGroup {
   hash: string
   files: string[]
@@ -64,4 +74,20 @@ export interface TabState {
 export interface Bookmark {
   path: string
   label: string
+}
+
+export interface ArchiveMetadata {
+  format: string
+  file_count: number
+  total_uncompressed_size: number
+  archive_size: number
+  compression_ratio: number
+  space_saving_percent: number
+  is_encrypted: boolean
+  encryption_algorithm?: string | null
+  kdf?: string | null
+  metadata_encrypted: boolean
+  authenticated: boolean
+  has_ecc: boolean
+  is_healthy?: boolean | null
 }

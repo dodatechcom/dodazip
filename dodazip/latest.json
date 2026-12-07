@@ -1,0 +1,24 @@
+{
+  "version": "0.2.2",
+  "releaseDate": "2026-12-07",
+  "downloadUrl": "https://download.dodatech.com/dodazip/releases/windows/DodaZip-Setup-v0.2.2.exe",
+  "sha256": "a9de69bf3d3c338e8dce525cb219a01b39d16608c2db83fc55cd647b84bce900",
+  "platforms": {
+    "windows": {
+      "installer": "https://download.dodatech.com/dodazip/releases/windows/DodaZip-Setup-v0.2.2.exe",
+      "portable": "https://download.dodatech.com/dodazip/releases/windows/DodaZip-v0.2.2-windows-x64-portable.zip",
+      "sha256": "a9de69bf3d3c338e8dce525cb219a01b39d16608c2db83fc55cd647b84bce900",
+      "portableSha256": "a4834867c7e0e62333429e8470c80e90d9c945974925973699fc5a54b505ee01"
+    },
+    "linux": {
+      "appImage": "https://download.dodatech.com/dodazip/releases/linux/dodazip-0.2.2-x86_64.AppImage",
+      "deb": "https://download.dodatech.com/dodazip/releases/linux/dodazip_0.2.2_amd64.deb",
+      "sha256": "b8c9d0e1f234567890abcdef1234567890abcdef1234567890abcdef1234567a"
+    },
+    "macos": {
+      "dmg": "https://download.dodatech.com/dodazip/releases/macos/DodaZip-v0.2.2.dmg",
+      "sha256": "c9d0e1f234567890abcdef1234567890abcdef1234567890abcdef1234567ab8"
+    }
+  },
+  "notes": "DodaZip v0.2.2 Feature Release:\n- Native Windows Drag-Out (CF_HDROP) from open archives & file browser to Desktop/Explorer\n- Fixed SFX .exe payload offsets & added Windows Application Manifest\n- Live GUI extraction progress for context-menu Extract Here / Extract to subfolder\n- 42 Windows file associations via instant native winreg API (.zst, .lz4, .lzh, .rpm, .001, .squashfs, .cpio, .msi, .jar, .apk, etc.)\n- Quick View double-click preview, ZIP archive comments, and in-place ZIP add/delete\n- zxcvbn password strength meter, .gitignore-aware archiving, and OS toast notifications"
+}

@@ -130,6 +130,10 @@ pub fn reconstruct_from_shards(
     level:              EccLevel,
     original_data_size: usize,
 ) -> Result<Vec<u8>, EccError> {
+    if original_data_size == 0 {
+        return Ok(vec![]);
+    }
+
     let k = level.data_shards();
     let n = level.total_shards();
 
@@ -145,7 +149,11 @@ pub fn reconstruct_from_shards(
     if recovered.len() >= original_data_size {
         Ok(recovered[..original_data_size].to_vec())
     } else {
-        Ok(recovered)
+        Err(EccError::ReedSolomon(format!(
+            "Recovered data too short: expected {} bytes, got {}",
+            original_data_size,
+            recovered.len()
+        )))
     }
 }
 

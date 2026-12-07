@@ -1,13 +1,78 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" style="background-color: #f8fafc;">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <link rel="icon" type="image/x-icon" href="/icons/icon.ico" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>DodaZip - Cross-Platform Compression Tool</title>
+    <title>DodaZip - Compress • Encrypt • Protect</title>
+    <style>
+      html, body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background-color: #f8fafc !important;
+        color: #0f172a;
+        overflow: hidden;
+        user-select: none;
+        -webkit-user-select: none;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      }
+      #root {
+        width: 100%;
+        height: 100%;
+        background-color: #f8fafc;
+      }
+      /* Instant light splash screen while React bundle boots */
+      #startup-splash {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        background: #f8fafc;
+        z-index: 999999;
+      }
+      .splash-icon {
+        width: 72px;
+        height: 72px;
+        border-radius: 18px;
+        box-shadow: 0 10px 25px rgba(37, 99, 235, 0.2);
+        animation: splash-pulse 1.6s ease-in-out infinite alternate;
+      }
+      .splash-spinner {
+        width: 22px;
+        height: 22px;
+        border: 2px solid rgba(0, 0, 0, 0.08);
+        border-top-color: #2563eb;
+        border-radius: 50%;
+        animation: splash-spin 0.75s linear infinite;
+      }
+      .splash-text {
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: 0.5px;
+        color: #64748b;
+      }
+      @keyframes splash-spin {
+        to { transform: rotate(360deg); }
+      }
+      @keyframes splash-pulse {
+        0% { transform: scale(0.96); opacity: 0.9; }
+        100% { transform: scale(1.02); opacity: 1; }
+      }
+    </style>
   </head>
-  <body>
-    <div id="root"></div>
+  <body style="background-color: #f8fafc;">
+    <div id="root">
+      <div id="startup-splash">
+        <img class="splash-icon" src="/icons/icon.png" alt="DodaZip" onerror="this.style.display='none'" />
+        <div class="splash-spinner"></div>
+        <div class="splash-text">DodaZIP</div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

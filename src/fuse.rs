@@ -3,7 +3,7 @@ use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, BufReader, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use fuser::{
@@ -16,7 +16,7 @@ use crate::archive::ArchiveReader;
 use crate::format::FileEntry;
 
 fn secs_to_system_time(secs: u64) -> SystemTime {
-    UNIX_EPOCH + Duration::from_secs(secs)
+    UNIX_EPOCH.checked_add(Duration::from_secs(secs)).unwrap_or(UNIX_EPOCH)
 }
 
 fn current_system_time() -> SystemTime {
@@ -28,14 +28,10 @@ pub struct ArchiveFilesystem {
     inner:        Mutex<ArchiveFsInner>,
     /// Persistent open file handle so `read()` does not reopen the archive on
     /// every kernel call.
-    ///
-    /// FIX: the old code did `File::open()` + full archive re-parse on *every*
-    /// single FUSE read() syscall.  A 4 KB read of a 1 GB file would decompress
-    /// the entire file 100s of times.  We keep the file open here and seek to
-    /// the beginning for each ArchiveReader construction, avoiding the OS
-    /// open/close overhead.  Full chunk-range reads (decompress only the needed
-    /// chunks) require ArchiveReader API changes and are left as a TODO.
     archive_file: Mutex<BufReader<File>>,
+    /// Cache the most recently read inode's decompressed file content so that
+    /// sequential 4 KB page reads do not repeatedly decompress the whole file.
+    decompressed_cache: Mutex<Option<(u64, Arc<Vec<u8>>)>>,
 }
 
 struct ArchiveFsInner {
@@ -67,9 +63,10 @@ impl ArchiveFilesystem {
         reader.seek(SeekFrom::Start(0))?;
 
         Ok(ArchiveFilesystem {
-            password:     password.map(|s| s.to_string()),
-            inner:        Mutex::new(inner),
-            archive_file: Mutex::new(reader),
+            password:           password.map(|s| s.to_string()),
+            inner:              Mutex::new(inner),
+            archive_file:       Mutex::new(reader),
+            decompressed_cache: Mutex::new(None),
         })
     }
 
@@ -112,7 +109,17 @@ impl ArchiveFilesystem {
         fs.path_to_ino.insert(PathBuf::from("/"), 1);
 
         for (idx, entry) in entries.iter().enumerate() {
-            let file_path    = Path::new(&entry.path);
+            let clean_rel: PathBuf = Path::new(&entry.path)
+                .components()
+                .filter_map(|c| match c {
+                    std::path::Component::Normal(s) => Some(s),
+                    _ => None,
+                })
+                .collect();
+            if clean_rel.as_os_str().is_empty() {
+                continue;
+            }
+            let file_path = &clean_rel;
             let mut parent_ino   = 1u64;
             let mut current_path = PathBuf::from("/");
 
@@ -342,36 +349,53 @@ impl Filesystem for ArchiveFilesystem {
             return;
         };
 
-        // Step 2: acquire the persistent file handle, seek to the beginning,
-        // and build an ArchiveReader from it.
-        //
-        // FIX: the old code called File::open() on every read() — one OS file
-        // open + full archive re-parse per 4 KB read.  We reuse the already-open
-        // BufReader and just seek to 0.
-        //
-        // TODO: for further improvement, ArchiveReader should expose a
-        // read_file_range(idx, offset, len) that seeks directly to the relevant
-        // chunks using the chunk table rather than decompressing the entire file.
-        let password = self.password.as_deref();
-
-        let mut file_guard = match self.archive_file.lock() {
-            Ok(g) => g,
-            Err(_) => { reply.error(EIO); return; }
+        // Check if decompressed bytes for this inode are already cached
+        let cached_file: Option<Arc<Vec<u8>>> = {
+            if let Ok(guard) = self.decompressed_cache.lock() {
+                if let Some((cached_ino, ref data)) = *guard {
+                    if cached_ino == ino {
+                        Some(Arc::clone(data))
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
         };
 
-        if file_guard.seek(SeekFrom::Start(0)).is_err() {
-            reply.error(EIO);
-            return;
-        }
+        let data = if let Some(d) = cached_file {
+            d
+        } else {
+            let password = self.password.as_deref();
 
-        let mut archive_reader = match ArchiveReader::new(&mut *file_guard, password) {
-            Ok(r)  => r,
-            Err(_) => { reply.error(EIO); return; }
-        };
+            let mut file_guard = match self.archive_file.lock() {
+                Ok(g) => g,
+                Err(_) => { reply.error(EIO); return; }
+            };
 
-        let data = match archive_reader.read_file_by_index(idx) {
-            Ok(d)  => d,
-            Err(_) => { reply.error(EIO); return; }
+            if file_guard.seek(SeekFrom::Start(0)).is_err() {
+                reply.error(EIO);
+                return;
+            }
+
+            let mut archive_reader = match ArchiveReader::new(&mut *file_guard, password) {
+                Ok(r)  => r,
+                Err(_) => { reply.error(EIO); return; }
+            };
+
+            let decompressed = match archive_reader.read_file_by_index(idx) {
+                Ok(d)  => d,
+                Err(_) => { reply.error(EIO); return; }
+            };
+
+            let arc_data = Arc::new(decompressed);
+            if let Ok(mut guard) = self.decompressed_cache.lock() {
+                *guard = Some((ino, Arc::clone(&arc_data)));
+            }
+            arc_data
         };
 
         let start = offset as usize;
@@ -384,17 +408,27 @@ impl Filesystem for ArchiveFilesystem {
         reply.data(&data[start..end]);
     }
 
-    fn access(&mut self, _req: &Request<'_>, ino: u64, _mask: i32, reply: ReplyEmpty) {
+    fn access(&mut self, _req: &Request<'_>, ino: u64, mask: i32, reply: ReplyEmpty) {
         let inner = self.inner.lock().unwrap();
-        if inner.ino_to_node.contains_key(&ino) {
-            reply.ok();
+        if let Some(_) = inner.ino_to_node.get(&ino) {
+            // Read-only filesystem: reject write requests (W_OK = 2)
+            if mask & 2 != 0 {
+                reply.error(libc::EACCES);
+            } else {
+                reply.ok();
+            }
         } else {
             reply.error(ENOENT);
         }
     }
 
     fn statfs(&mut self, _req: &Request<'_>, _ino: u64, reply: fuser::ReplyStatfs) {
-        reply.statfs(0, 0, 0, 0, 0, 512, 255, 0);
+        let inner = self.inner.lock().unwrap();
+        let num_files = inner.ino_to_node.len() as u64;
+        let total_bytes: u64 = inner.ino_to_node.values().map(|n| n.attr.size).sum();
+        let block_size = 4096u32;
+        let blocks = (total_bytes + block_size as u64 - 1) / block_size as u64;
+        reply.statfs(blocks.max(1), 0, 0, num_files, 0, block_size, 255, block_size);
     }
 }
 

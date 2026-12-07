@@ -7,11 +7,21 @@ const KEYS = {
   bookmarks: 'dodazip_bookmarks',
   tabs: 'dodazip_saved_tabs',
   autoCheckUpdates: 'dodazip_auto_check_updates',
+  viewMode: 'dodazip_view_mode',
 } as const
 
 type Theme = 'light' | 'dark' | 'auto'
+export type ViewMode = 'details' | 'grid'
 
 export const preferences = {
+  get viewMode(): ViewMode {
+    const v = localStorage.getItem(KEYS.viewMode)
+    return v === 'grid' ? 'grid' : 'details'
+  },
+  set viewMode(v: ViewMode) {
+    localStorage.setItem(KEYS.viewMode, v)
+  },
+
   get lastDir(): string {
     return localStorage.getItem(KEYS.lastDir) || ''
   },
@@ -27,7 +37,7 @@ export const preferences = {
   },
 
   get theme(): Theme {
-    return (localStorage.getItem(KEYS.theme) as Theme) || 'auto'
+    return (localStorage.getItem(KEYS.theme) as Theme) || 'light'
   },
   set theme(v: Theme) {
     localStorage.setItem(KEYS.theme, v)
@@ -62,7 +72,10 @@ export const preferences = {
 
 export function resolveTheme(pref: Theme): 'light' | 'dark' {
   if (pref === 'auto') {
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+    if (typeof window !== 'undefined' && window.matchMedia) {
+      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+    }
+    return 'light'
   }
-  return pref
+  return pref || 'light'
 }

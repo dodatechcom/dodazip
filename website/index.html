@@ -239,7 +239,7 @@
       <div class="feature-card">
         <div class="icon" style="background:#f0fdf4;"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></div>
         <h3>Reads &amp; Writes 14 Formats</h3>
-        <p>Native .dodaz, plus ZIP, 7z, RAR (read-only), tar, tar.gz, tar.bz2, tar.xz, gz, bz2, xz. DodaZIP acts as a universal archiver — one tool for everything.</p>
+        <p>Native .dzip, plus ZIP, 7z, RAR (read-only), tar, tar.gz, tar.bz2, tar.xz, gz, bz2, xz. DodaZIP acts as a universal archiver — one tool for everything.</p>
       </div>
 
       <div class="feature-card">
@@ -251,7 +251,7 @@
       <div class="feature-card">
         <div class="icon" style="background:#fff7ed;"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ea580c" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></div>
         <h3>Random-Access Extraction</h3>
-        <p>Extract a single file from a .dodaz archive in O(1) time — no need to decompress the entire archive. The chunk table gives direct offsets to every chunk.</p>
+        <p>Extract a single file from a .dzip archive in O(1) time — no need to decompress the entire archive. The chunk table gives direct offsets to every chunk.</p>
       </div>
 
       <div class="feature-card">
@@ -461,7 +461,7 @@
       <div class="feature-card">
         <div class="icon" style="background:#f0fdf4;"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></div>
         <h3>FUSE + Async I/O</h3>
-        <p>Rust's async ecosystem (<strong>tokio</strong>) combined with FUSE bindings enables mounting .dodaz archives as browsable filesystems with concurrent read-ahead. No C++ archiver offers this — it's uniquely enabled by Rust's memory-safe async runtime.</p>
+        <p>Rust's async ecosystem (<strong>tokio</strong>) combined with FUSE bindings enables mounting .dzip archives as browsable filesystems with concurrent read-ahead. No C++ archiver offers this — it's uniquely enabled by Rust's memory-safe async runtime.</p>
       </div>
 
       <div class="feature-card">
@@ -528,10 +528,10 @@
 
     <div class="faq-item open">
       <div class="faq-q" onclick="this.parentElement.classList.toggle('open')">
-        What is the .dodaz format?
+        What is the .dzip format?
         <span class="faq-arrow">▼</span>
       </div>
-      <div class="faq-a">.dodaz is DodaZIP's native archive format. It bundles compressed data chunks (using Zstd, LZMA2, or LZ4), a deduplication chunk table, optional XChaCha20-Poly1305 encryption, and optional Reed-Solomon ECC parity. The format supports random-access extraction — you can pull a single file without decompressing the whole archive. A .dodaz file is self-contained; no separate metadata files needed.</div>
+      <div class="faq-a">.dzip is DodaZIP's native archive format. It bundles compressed data chunks (using Zstd, LZMA2, or LZ4), a deduplication chunk table, optional XChaCha20-Poly1305 encryption, and optional Reed-Solomon ECC parity. The format supports random-access extraction — you can pull a single file without decompressing the whole archive. A .dzip file is self-contained; no separate metadata files needed.</div>
     </div>
 
     <div class="faq-item">
@@ -571,7 +571,7 @@
         How does DodaZIP compare to BorgBackup or restic?
         <span class="faq-arrow">▼</span>
       </div>
-      <div class="faq-a">Borg and restic are <em>backup</em> tools — they manage snapshots, incremental backups, and remote repositories. DodaZIP is a <em>compression archiver</em> — it creates standalone archive files you can store, email, or upload anywhere. Unlike Borg/restic, DodaZIP doesn't require a repository or database — a .dodaz file is a single portable file. Use Borg/restic for full backup pipelines; use DodaZIP for ad-hoc archiving, sharing, and distribution. They complement each other.</div>
+      <div class="faq-a">Borg and restic are <em>backup</em> tools — they manage snapshots, incremental backups, and remote repositories. DodaZIP is a <em>compression archiver</em> — it creates standalone archive files you can store, email, or upload anywhere. Unlike Borg/restic, DodaZIP doesn't require a repository or database — a .dzip file is a single portable file. Use Borg/restic for full backup pipelines; use DodaZIP for ad-hoc archiving, sharing, and distribution. They complement each other.</div>
     </div>
 
     <div class="faq-item">
@@ -584,10 +584,10 @@
 
     <div class="faq-item">
       <div class="faq-q" onclick="this.parentElement.classList.toggle('open')">
-        Can I mount a .dodaz archive as a filesystem?
+        Can I mount a .dzip archive as a filesystem?
         <span class="faq-arrow">▼</span>
       </div>
-      <div class="faq-a">Yes — on Linux with FUSE support. Build with the <code>fuse</code> feature flag, then run <code>dodazip mount --archive archive.dodaz --mount-point /mnt/archive</code>. You can browse the archive as a normal directory. Press Ctrl+C to unmount. This is an optional feature that requires <code>libfuse3-dev</code> at build time.</div>
+      <div class="faq-a">Yes — on Linux with FUSE support. Build with the <code>fuse</code> feature flag, then run <code>dodazip mount --archive archive.dzip --mount-point /mnt/archive</code>. You can browse the archive as a normal directory. Press Ctrl+C to unmount. This is an optional feature that requires <code>libfuse3-dev</code> at build time.</div>
     </div>
 
     <div class="faq-item">
@@ -654,16 +654,13 @@
 <!-- ═══ FOOTER ═══ -->
 <footer>
   <div class="container">
-    <p>DodaZIP — MIT / Apache 2.0 licensed &bull; Built with Rust &bull; <a href="https://github.com/anomalyco/dodazip" target="_blank">GitHub</a></p>
+    <p>DodaZIP — MIT / Apache 2.0 licensed &bull; Built with Rust &bull; <a href="https://github.com/dodatechcom/dodazip" target="_blank">GitHub</a></p>
     <p style="margin-top:4px; font-size:12px;">Not affiliated with 7-Zip / Igor Pavlov, Microsoft, or The Open Group.</p>
   </div>
 </footer>
 
 <script>
-// FAQ accordion using event delegation
-document.querySelectorAll('.faq-q').forEach(el => {
-  el.addEventListener('click', () => el.parentElement.classList.toggle('open'));
-});
+// FAQ accordion toggled via inline onclick
 </script>
 
 </body>

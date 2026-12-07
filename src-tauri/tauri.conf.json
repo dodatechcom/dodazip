@@ -1,6 +1,6 @@
 {
   "productName": "DodaZip",
-  "version": "0.2.0",
+  "version": "0.2.2",
   "identifier": "com.dodazip.app",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -12,15 +12,19 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "DodaZip - Cross-Platform Compression Tool",
-        "width": 1000,
-        "height": 700,
+        "title": "DodaZip - Compress • Encrypt • Protect",
+        "width": 1200,
+        "height": 760,
+        "minWidth": 960,
+        "minHeight": 600,
         "resizable": true,
-        "center": true
+        "center": true,
+        "theme": "Light",
+        "backgroundColor": [248, 250, 252, 255]
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self' tauri: asset:; style-src 'self' 'unsafe-inline'; img-src 'self' data: asset: tauri: https:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost tauri: https://download.dodatech.com https://updates.dodatech.com https://api.github.com https://github.com;"
     }
   },
   "bundle": {
@@ -29,7 +33,13 @@
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
-      "icons/icon.png"
+      "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.ico"
+    ],
+    "resources": [
+      "WebView2Loader.dll",
+      "sfx_stub.exe"
     ]
   }
 }

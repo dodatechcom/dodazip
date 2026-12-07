@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { safeInvoke as invoke, safeListen as listen, safePickDirectory } from '../utils/tauriBridge'
-import { ProgressBar } from '../components/ProgressBar'
 import { Message } from '../components/Message'
 import { IconDzip, IconZip, IconSevenZ, IconTar, IconCompressed, IconWarningRisk, IconShieldOk } from '../components/Icons'
 import { isRiskyFile, formatSize, getPathBaseName } from '../utils/helpers'
@@ -14,9 +13,32 @@ const FORMAT_COLORS: Record<string, { color: string, icon: React.ReactNode }> = 
   '.tar.gz':  { color: '#78716c', icon: <IconTar size={18} /> },
   '.tar.bz2': { color: '#78716c', icon: <IconTar size={18} /> },
   '.tar.xz':  { color: '#78716c', icon: <IconTar size={18} /> },
+  '.tar.br':  { color: '#78716c', icon: <IconTar size={18} /> },
+  '.tar.zst': { color: '#78716c', icon: <IconTar size={18} /> },
+  '.tar.lz4': { color: '#78716c', icon: <IconTar size={18} /> },
+  '.tgz':     { color: '#78716c', icon: <IconTar size={18} /> },
+  '.tbz2':    { color: '#78716c', icon: <IconTar size={18} /> },
+  '.txz':     { color: '#78716c', icon: <IconTar size={18} /> },
+  '.tbr':     { color: '#78716c', icon: <IconTar size={18} /> },
+  '.tzst':    { color: '#78716c', icon: <IconTar size={18} /> },
   '.gz':      { color: '#dc2626', icon: <IconCompressed size={18} /> },
   '.bz2':     { color: '#dc2626', icon: <IconCompressed size={18} /> },
   '.xz':      { color: '#dc2626', icon: <IconCompressed size={18} /> },
+  '.br':      { color: '#ea580c', icon: <IconCompressed size={18} /> },
+  '.zst':     { color: '#0d9488', icon: <IconCompressed size={18} /> },
+  '.lz4':     { color: '#0284c7', icon: <IconCompressed size={18} /> },
+  '.cpio':    { color: '#78716c', icon: <IconCompressed size={18} /> },
+  '.jar':     { color: '#0891b2', icon: <IconZip size={18} /> },
+  '.apk':     { color: '#16a34a', icon: <IconZip size={18} /> },
+  '.epub':    { color: '#7c3aed', icon: <IconZip size={18} /> },
+  '.cbz':     { color: '#0891b2', icon: <IconZip size={18} /> },
+  '.cbr':     { color: '#9333ea', icon: <IconCompressed size={18} /> },
+  '.rar':     { color: '#9333ea', icon: <IconCompressed size={18} /> },
+  '.cab':     { color: '#ca8a04', icon: <IconCompressed size={18} /> },
+  '.deb':     { color: '#dc2626', icon: <IconCompressed size={18} /> },
+  '.ar':      { color: '#78716c', icon: <IconCompressed size={18} /> },
+  '.iso':     { color: '#ea580c', icon: <IconCompressed size={18} /> },
+  '.dmg':     { color: '#0284c7', icon: <IconCompressed size={18} /> },
 }
 
 export const ExtractView: React.FC = () => {
@@ -24,11 +46,20 @@ export const ExtractView: React.FC = () => {
   const location = useLocation()
   const selectedFile: string = location.state?.archivePath || location.state?.selectedFile || ''
   const currentDir: string = location.state?.currentDir || ''
+  const selectedItems: string[] | undefined = location.state?.selectedItems
 
-  const [archivePath] = useState(selectedFile)
+  const [archivePath, setArchivePath] = useState(selectedFile)
   const [outputDir, setOutputDir] = useState(
     location.state?.outputDir || currentDir || (selectedFile ? selectedFile.replace(/\.[^/\\.]+$/, '_extracted') : '')
   )
+
+  useEffect(() => {
+    if (selectedFile && selectedFile !== archivePath) {
+      setArchivePath(selectedFile)
+      setOutputDir(location.state?.outputDir || currentDir || selectedFile.replace(/\.[^/\\.]+$/, '_extracted'))
+    }
+  }, [selectedFile, location.state?.outputDir, currentDir])
+
   const [password, setPassword] = useState('')
   const [usePassword, setUsePassword] = useState(false)
   const [smartUnpack, setSmartUnpack] = useState(true)
@@ -37,10 +68,29 @@ export const ExtractView: React.FC = () => {
   const [message, setMessage] = useState('')
   const [msgType, setMsgType] = useState<'info' | 'success' | 'error'>('info')
   const [progress, setProgress] = useState(0)
+  const [extractStage, setExtractStage] = useState('')
+  const timerRef = React.useRef<number | null>(null)
 
   useEffect(() => {
-    const unlisten = listen<number>('extract_progress', (e) => {
-      setProgress(e.payload)
+    return () => {
+      if (timerRef.current) {
+        window.clearTimeout(timerRef.current)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    const unlisten = listen<any>('extract_progress', (e) => {
+      if (typeof e.payload === 'number') {
+        setProgress(e.payload)
+      } else if (e.payload && typeof e.payload === 'object') {
+        if (typeof e.payload.percent === 'number') {
+          setProgress(e.payload.percent)
+        }
+        if (typeof e.payload.stage === 'string') {
+          setExtractStage(e.payload.stage)
+        }
+      }
     })
     return () => { unlisten.then(fn => fn()) }
   }, [])
@@ -69,13 +119,40 @@ export const ExtractView: React.FC = () => {
     }
   }, [archivePath, outputDir])
 
-  // Keyboard navigation: Enter to extract, Escape to close
+  const handleCancel = async () => {
+    if (busy) {
+      try {
+        await invoke('cancel_operation')
+        showMsg('Extraction cancelled', 'info')
+      } catch (err) {
+        console.warn('Cancel failed:', err)
+      } finally {
+        setBusy(false)
+      }
+    } else {
+      handleDismiss()
+    }
+  }
+
+  // Keyboard navigation: Enter to extract, Escape to close or cancel
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) {
+      const target = e.target as HTMLElement | null
+      const isInteractive = Boolean(
+        target && (
+          target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.tagName === 'BUTTON' ||
+          target.tagName === 'A' ||
+          target.isContentEditable ||
+          Boolean(target.closest('input, textarea, select, button, a, [contenteditable="true"]'))
+        )
+      )
+      if (e.key === 'Escape') {
         e.preventDefault()
-        handleDismiss()
-      } else if (e.key === 'Enter' && !busy && !(e.target instanceof HTMLTextAreaElement)) {
+        handleCancel()
+      } else if (e.key === 'Enter' && !busy && !isInteractive) {
         e.preventDefault()
         handleExtract()
       }
@@ -88,6 +165,8 @@ export const ExtractView: React.FC = () => {
     setMessage(text); setMsgType(type)
   }
 
+  const passwordInputRef = React.useRef<HTMLInputElement>(null)
+
   const handleList = async () => {
     if (!archivePath.trim()) return
     setBusy(true)
@@ -98,7 +177,18 @@ export const ExtractView: React.FC = () => {
       })
       setEntries(items || [])
     } catch (error) {
-      showMsg(`Error reading archive: ${error}`, 'error')
+      const errStr = String(error)
+      if (errStr.toLowerCase().includes('password required') || errStr.toLowerCase().includes('encrypted')) {
+        setUsePassword(true)
+        showMsg('Archive is encrypted — please enter the decryption password below.', 'info')
+        setTimeout(() => passwordInputRef.current?.focus(), 100)
+      } else if (errStr.toLowerCase().includes('incorrect password')) {
+        setUsePassword(true)
+        showMsg('Incorrect password. Please verify and try again.', 'error')
+        setTimeout(() => passwordInputRef.current?.focus(), 100)
+      } else {
+        showMsg(`Error reading archive: ${error}`, 'error')
+      }
     } finally {
       setBusy(false)
     }
@@ -111,29 +201,53 @@ export const ExtractView: React.FC = () => {
     }
     setBusy(true); setProgress(0); showMsg('Extracting files...')
     try {
-      await invoke('extract_archive', {
+      const summary = await invoke<{
+        total: number
+        succeeded: number
+        failed: number
+        damaged_files: string[]
+      }>('extract_archive', {
         archivePath,
         outputDir,
         options: {
           password: usePassword && password ? password : null,
           smart_unpack: location.state?.autoStart ? false : smartUnpack,
+          selected_files: selectedItems && selectedItems.length > 0 ? selectedItems : null,
         },
       })
       setProgress(100)
-      showMsg('Extraction complete!', 'success')
-      if (location.state?.autoStart) {
-        setTimeout(async () => {
-          try {
-            await invoke('close_app')
-          } catch {
-            window.close()
-          }
-        }, 500)
+      setBusy(false)
+      if (summary && summary.failed > 0) {
+        showMsg(`Recovery Complete: Successfully salvaged ${summary.succeeded} of ${summary.total} files into target folder. ${summary.failed} file(s) suffered damage beyond parity capacity.`, 'error')
       } else {
-        setTimeout(() => navigate(-1), 800)
+        showMsg('Extraction complete! All files verified healthy.', 'success')
+        if (location.state?.autoStart) {
+          timerRef.current = window.setTimeout(async () => {
+            try {
+              await invoke('close_app')
+            } catch {
+              window.close()
+            }
+          }, 1800)
+        } else {
+          timerRef.current = window.setTimeout(() => navigate(-1), 1000)
+        }
       }
     } catch (error) {
-      showMsg(`Extraction failed: ${error}`, 'error')
+      const errStr = String(error)
+      if (errStr.toLowerCase().includes('incorrect password')) {
+        setUsePassword(true)
+        showMsg('Incorrect password. Please verify and try again.', 'error')
+        setTimeout(() => passwordInputRef.current?.focus(), 100)
+      } else if (errStr.toLowerCase().includes('password required') || errStr.toLowerCase().includes('encrypted')) {
+        setUsePassword(true)
+        showMsg('Archive is encrypted — please enter the decryption password.', 'error')
+        setTimeout(() => passwordInputRef.current?.focus(), 100)
+      } else if (errStr.toLowerCase().includes('corrupted') || errStr.toLowerCase().includes('checksum')) {
+        showMsg(`Data corruption detected: ${error}`, 'error')
+      } else {
+        showMsg(`Extraction failed: ${error}`, 'error')
+      }
       setBusy(false)
     }
   }
@@ -145,7 +259,7 @@ export const ExtractView: React.FC = () => {
     }
   }
 
-  const archiveFmt = archivePath.match(/\.(dzip|zip|7z|rar|tar\.gz|tar\.bz2|tar\.xz|tar|gz|bz2|xz)$/i)?.[0]?.toLowerCase() || ''
+  const archiveFmt = archivePath.match(/\.(dzip|zip|7z|rar|tar\.gz|tar\.bz2|tar\.xz|tar|gz|bz2|xz|tgz|tbz2|txz|cab|deb|ar|iso|dmg)$/i)?.[0]?.toLowerCase() || ''
   const fmtInfo = FORMAT_COLORS[archiveFmt] || { color: '#2563eb', icon: <IconDzip size={18} /> }
   const totalBytes = entries.reduce((acc, e) => acc + e.size, 0)
   const riskyEntries = entries.filter(e => isRiskyFile(e.path))
@@ -267,15 +381,37 @@ export const ExtractView: React.FC = () => {
                 <span>Archive requires password</span>
               </label>
               {usePassword && (
-                <div style={{ marginTop: 6, paddingLeft: 24 }}>
+                <div style={{ marginTop: 6, paddingLeft: 24, display: 'flex', gap: 8, alignItems: 'center' }}>
                   <input
+                    ref={passwordInputRef}
                     type="password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        handleList()
+                      }
+                    }}
                     placeholder="Enter decryption password"
                     className="output-input"
-                    style={{ fontSize: 12, maxWidth: 300 }}
+                    style={{
+                      fontSize: 12,
+                      maxWidth: 300,
+                      borderColor: message.toLowerCase().includes('incorrect password') ? 'var(--error, #ef4444)' : undefined,
+                      boxShadow: message.toLowerCase().includes('incorrect password') ? '0 0 0 2px rgba(239, 68, 68, 0.2)' : undefined,
+                    }}
                   />
+                  {entries.length === 0 && (
+                    <button
+                      type="button"
+                      className="dialog-btn dialog-btn-secondary"
+                      onClick={handleList}
+                      style={{ fontSize: 11, padding: '4px 10px', whiteSpace: 'nowrap' }}
+                    >
+                      Unlock & Inspect
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -340,24 +476,60 @@ export const ExtractView: React.FC = () => {
             </div>
           </div>
 
-          {/* Progress / Messages */}
-          {busy && <ProgressBar progress={progress} label="Extracting files..." />}
+          {/* Messages */}
           {message && <Message text={message} type={msgType} />}
         </div>
+
+        {/* Pinned Active Extraction Progress Panel (Always visible when extracting) */}
+        {busy && (
+          <div style={{
+            padding: '12px 20px',
+            background: 'var(--bg-header, #f1f5f9)',
+            borderTop: '1px solid var(--border-light, #e2e8f0)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
+              <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                {extractStage || 'Extracting files from archive...'}
+              </span>
+              <span style={{ fontWeight: 700, color: 'var(--accent, #2563eb)' }}>
+                {Math.round(progress)}%
+              </span>
+            </div>
+            <div className="progress-bar" style={{ height: 8, borderRadius: 4, background: 'var(--border-light, #e2e8f0)', overflow: 'hidden' }}>
+              <div
+                className="progress-bar-fill"
+                style={{
+                  width: `${Math.min(100, Math.max(0, progress))}%`,
+                  height: '100%',
+                  background: 'linear-gradient(90deg, #10b981, #06b6d4)',
+                  transition: 'width 0.2s ease',
+                }}
+              />
+            </div>
+          </div>
+        )}
 
         {/* Dialog Footer */}
         <div className="dialog-footer">
           <div className="dialog-footer-left">
-            {entries.length > 0 ? `${entries.length} files (${formatSize(totalBytes)})` : ''}
+            {selectedItems && selectedItems.length > 0 ? (
+              <span style={{ color: '#2563eb', fontWeight: 600 }}>
+                Extracting {selectedItems.length} selected item(s)
+              </span>
+            ) : entries.length > 0 ? (
+              `${entries.length} files (${formatSize(totalBytes)})`
+            ) : ''}
           </div>
           <div className="dialog-footer-actions">
             <button
               type="button"
               className="dialog-btn dialog-btn-secondary"
-              onClick={handleDismiss}
-              disabled={busy}
+              onClick={handleCancel}
             >
-              Cancel <span className="key-hint">Esc</span>
+              {busy ? 'Cancel Operation' : 'Cancel'} <span className="key-hint">Esc</span>
             </button>
             <button
               type="button"

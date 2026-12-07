@@ -1,221 +1,138 @@
-# DodaZip — Windows Setup & Resume Guide
+# DodaZip — Laptop Migration, Backup & Resume Guide
 
-This guide contains everything you need to safely back up this project, install Windows, set up your development environment, and resume development smoothly without running into disk-space or configuration issues.
+This guide contains everything you need to safely back up this project, replace your laptop's hard disk, reinstall your Windows environment, and resume development smoothly without any lost work.
 
 ---
 
-## 1. Pre-Backup Checklist (Before Wiping Current Machine)
+## 1. Pre-Backup Checklist (Before Swapping the Hard Disk)
 
 > [!IMPORTANT]
-> **Do NOT copy `target/` or `node_modules/` into your backup.**
-> Intermediate compilation files and packages take over **12+ GB** and contain hundreds of thousands of small files that will make your backup/transfer slow. The source code itself is only **~2.5 MB**.
+> **Do NOT copy `target/` or `ui/node_modules/` into your backup.**
+> Intermediate build caches, dependency objects, and node modules consume **12+ GB** and contain hundreds of thousands of tiny files.
+> The clean source code of DodaZip is only **~15 MB** and copies to a USB drive in seconds.
 
-Run the cleanup script to strip build artifacts before copying to an external drive or cloud:
+### Quick Clean Commands (Run in PowerShell before copying):
 
-```bash
-cd /home/admin1/projects/dodazip
-./scripts/clean.sh --deep
+```powershell
+cd C:\projects\DodaZip
+
+# 1. Clean Rust build targets
+cargo clean
+
+# 2. (Optional) Remove node_modules to keep backup featherlight
+Remove-Item -Recurse -Force ui\node_modules -ErrorAction SilentlyContinue
+Remove-Item -Recurse -Force ui\dist -ErrorAction SilentlyContinue
 ```
 
-### What to back up:
-- The entire `dodazip/` folder (with `target/` and `node_modules/` excluded/cleaned).
-- Any custom notes or scripts you created outside the project folder.
-- Your Git configuration / SSH keys (e.g., `~/.ssh` or Git credentials if needed).
+### What to Copy to your External Drive / USB:
+* Copy the entire `C:\projects\DodaZip\` folder to your external drive.
+* Verify the copied folder size is **under 50 MB** (without `target/` and `node_modules/`).
 
 ---
 
-## 2. Fresh Windows Setup Checklist
+## 2. Fresh Windows Setup (After Installing New Hard Disk)
 
-Once Windows 11/10 is installed, open **PowerShell as Administrator** or Windows Terminal, and install the required tools using `winget`:
+Once Windows 11/10 is installed on your new drive, open **PowerShell as Administrator** and run:
 
-### Step 1: Install Git & Node.js
+### Step 1: Install Git & Node.js (via winget)
 ```powershell
 winget install --id Git.Git -e --source winget
 winget install --id OpenJS.NodeJS.LTS -e --source winget
 ```
 
-### Step 2: Install Visual Studio 2022 C++ Build Tools (Required for Rust MSVC)
-Rust on Windows targets MSVC (`x86_64-pc-windows-msvc`) and requires the MSVC C++ compiler and Windows SDK:
+### Step 2: Install Visual Studio 2022 C++ Build Tools
+Rust on Windows uses the MSVC compiler (`x86_64-pc-windows-msvc`) and requires the C++ Build Tools:
 ```powershell
 winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--passive --config vsbuildtools.json --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 ```
-*Alternatively, download the installer from [Visual Studio Downloads](https://visualstudio.microsoft.com/visual-cpp-build-tools/) and check **"Desktop development with C++"**.*
+*(Alternatively, download the installer from [Visual Studio Downloads](https://visualstudio.microsoft.com/visual-cpp-build-tools/) and check **"Desktop development with C++"**).*
 
 ### Step 3: Install Rust (`rustup`)
 ```powershell
 winget install --id Rustlang.Rustup -e --source winget
 ```
-After installation, open a new terminal and verify the default toolchain is MSVC:
+Open a new terminal to verify:
 ```powershell
 rustup default stable-x86_64-pc-windows-msvc
 rustc --version
 cargo --version
 ```
 
-### Step 4: Install Useful Rust Tools (Optional & Recommended)
-```powershell
-# Tauri v2 CLI (for desktop app builds)
-cargo install tauri-cli --version "^2.0"
-
-# Cargo Sweep (for automatically keeping target folder size low)
-cargo install cargo-sweep
-```
-
-*(Note: Windows 10/11 already has Microsoft Edge WebView2 runtime pre-installed, so no separate WebView2 install is required).*
+*(Note: Windows 10/11 already has Microsoft Edge WebView2 runtime pre-installed, so no separate WebView2 install is needed for Tauri).*
 
 ---
 
-## 3. Restoring & Building on Windows
+## 3. Restoring & Resuming DodaZip
 
-Move the project folder into your Windows directory (e.g., `C:\Projects\dodazip` or `D:\dodazip`).
-
-Open **PowerShell** or Command Prompt inside the `dodazip` directory:
+1. Copy the `DodaZip` folder from your external drive to `C:\projects\DodaZip`.
+2. Open PowerShell in `C:\projects\DodaZip`:
 
 ### Step 1: Install Frontend Dependencies
 ```powershell
-cd ui
+cd C:\projects\DodaZip\ui
 npm install
 npm run build
 cd ..
 ```
 
-### Step 2: Build the Core CLI
+### Step 2: Run Backend Tests (Verify 26/26 Tests Pass)
 ```powershell
-# Build optimized release binary
-cargo build --release
+cargo test --lib
+```
+*Expected: `test result: ok. 26 passed; 0 failed; 0 ignored`.*
 
-# The compiled executable will be at:
-# .\target\release\dodazip.exe
+### Step 3: Check Tauri Backend Compilation
+```powershell
+cargo check --manifest-path src-tauri/Cargo.toml
 ```
 
-Test the binary:
+### Step 4: Run Development Mode (Desktop App)
 ```powershell
-.\target\release\dodazip.exe --help
-```
-
-### Step 3: Run the Desktop GUI in Development Mode
-```powershell
-npm --prefix ui run dev
-# In another terminal (or using Tauri CLI):
-cargo tauri dev
-# Or simply:
+# Run the desktop app with hot-reloading:
 npm run tauri dev
 ```
 
-### Step 4: Build the Production Windows Installer (.msi / .exe)
-```powershell
-cd ui
-npm run build
-cd ..
-cargo tauri build
-```
-The production installer and standalone app will be output to:
-`.\target\release\bundle\msi\` and `.\target\release\bundle\nsis\`.
+---
+
+## 4. Current State of the Project (Completed Milestones)
+
+All core architecture, bug fixes, and flagship features are verified and working:
+
+### 🛡️ Flagship Data Recovery & Error Protection
+* **Distinct Error Messages**: Replaced the ambiguous `"Decryption failed - wrong password or corrupted data"` with exact messages:
+  * Incorrect password: `"Incorrect password. Please verify and try again."` (auto-focuses password box in red).
+  * Corrupted data on disk: `"Archive data is corrupted on disk (cryptographic integrity check failed)"`.
+  * Checksum mismatch: `"Data corruption detected: BLAKE3 checksum mismatch"`.
+  * Password required: `"Archive is encrypted - password required"`.
+* **Fault-Tolerant Data Salvage**: If an archive contains 10 files and 1 file is damaged beyond repair, DodaZip **does not abort**. It salvages and verifies all 9 healthy files to disk and informs the user:
+  > *"Recovery Complete: Successfully salvaged 9 of 10 files into your target folder. 1 file suffered damage beyond parity capacity."*
+* **One-Click Parity Repair Tool (`repair_archive`)**:
+  * Added dedicated archive repair engine in `src/archive.rs` (`repair_and_rebuild`) and `src-tauri/src/main.rs`.
+  * Accessible from **Tools → Repair Archive...** or directly via the **`[🛠️ Attempt Parity Repair]`** button inside the Integrity Verification dialog.
+  * Reconstructs damaged chunks using Reed-Solomon parity records and outputs a clean `<name>_repaired.dzip`.
+
+### ⚡ Performance & Responsiveness
+* **Multi-Core Rayon Parallel Encryption & ECC**: Encrypts and computes Reed-Solomon parity shards across all CPU cores simultaneously (`chunks.par_iter_mut()`), speeding up 250MB+ archives from minutes to seconds.
+* **Non-Blocking Background Extraction**: Offloaded heavy decompression to Tokio background worker threads (`spawn_blocking`), preventing the UI from freezing or getting stuck at 0%.
+* **Smooth Live Streaming Progress Bars**: Pinned progress banners in both `CompressModal.tsx` and `ExtractView.tsx` stream chunk extraction percentages in real time.
+* **Instant Cancellation**: Real-time thread-safe `cancel_flag` lets users hit Cancel or Esc at any time during compression or extraction.
+
+### 🪟 UI & Explorer Fixes
+* **Input Deletion Protection**: Fixed global keydown handler in `Home.tsx` so pressing Delete inside file name input fields no longer triggers file deletion prompts.
+* **Delete & Shred Safety**: The Cancel button is focused by default in confirmation modals so hitting Enter reflexively does not destroy files.
+* **Status Bar & Details Panel**: Real file counts, uncompressed sizes, and accurate `XChaCha20-Poly1305 (256-bit)` labels.
 
 ---
 
-## 4. Managing Build Disk Space on Windows
+## 5. Strict User Directives & Next Steps
 
-The repository is now structured as a **unified Cargo workspace**:
-- Both the CLI (`dodazip`) and GUI backend (`dodazip-ui`) share a single compilation target folder (`.\target\`).
-- Compiler profiles are tuned:
-  - `[profile.dev]`: Line-table debug info only (`debug = 1`) and `split-debuginfo = "unpacked"` to keep development builds light.
-  - `[profile.release]`: `strip = true` automatically strips symbol tables for small production binaries (~15–25 MB).
+> [!WARNING]
+> **DO NOT MAKE INSTALLATION FILES AGAIN AND AGAIN:**
+> The user explicitly requested not to run `cargo tauri build` or generate `.exe`/`.msi` installers repeatedly during feature testing.
+> Test and verify all features in the browser or via `cargo test --lib`, `cargo check`, and `npm run build`.
 
-### Cleanup Commands on Windows:
-```powershell
-# Standard clean (removes target/ and dist/):
-.\scripts\clean.ps1
-# or
-npm run clean
-
-# Stale-cache sweep (keeps active binary, removes old intermediate caches):
-.\scripts\clean.ps1 -Sweep
-# or
-cargo sweep --installed
-
-# Deep clean (cleans target/, dist/, and node_modules):
-.\scripts\clean.ps1 -Deep
-```
-
----
-
-## 5. Windows Shell Context Menu Integration
-
-DodaZip includes ready-to-use registry configuration for native Windows Explorer right-click integration:
-
-1. Build or install `dodazip.exe` and `dodazip-ui.exe` to `C:\Program Files\DodaZIP\` (or adjust the path in `scripts\install-context-menu.reg`).
-2. Run in an Administrator prompt:
-   ```cmd
-   regedit /s scripts\install-context-menu.reg
-   ```
-3. To remove:
-   ```cmd
-   regedit /s scripts\uninstall-context-menu.reg
-   ```
-
-Features enabled in Windows Explorer:
-- Right-click `.dzip` files: "Extract Here (Smart Unpack)", "Extract to folder", "Inspect & Extract with DodaZIP...", "Verify Integrity".
-- Right-click any file / folder: "⚡ Add to archive (Extreme)" cascading menu.
-
----
-
-## 6. Architecture & Where We Left Off
-
-### Current Repository Layout
-```
-dodazip/
-├── Cargo.toml                  # Workspace root (CLI + GUI profiles & workspace definition)
-├── Cargo.lock                  # Pinned dependencies
-├── README.md                   # Full product overview & documentation
-├── RESUME_GUIDE.md             # This Windows setup and onboarding guide
-├── package.json                # Root package scripts (dev, build, tauri, clean)
-│
-├── src/                        # Core Rust library & CLI (dodazip crate)
-│   ├── main.rs                 # CLI binary entry point
-│   ├── lib.rs                  # Library entry point
-│   ├── archive.rs              # Archive builder & reader (.dzip)
-│   ├── chunk.rs                # FastCDC chunking, Zstd/LZMA2/LZ4 compression, BLAKE3
-│   ├── crypto.rs               # XChaCha20-Poly1305 + Argon2id
-│   ├── ecc.rs                  # Reed-Solomon erasure coding (self-healing)
-│   ├── format.rs               # Binary format header definitions
-│   └── fuse.rs                 # FUSE mount (Linux-specific)
-│
-├── src-tauri/                  # Desktop GUI backend (dodazip-ui crate)
-│   ├── Cargo.toml              # Tauri dependencies (inherits root workspace)
-│   ├── tauri.conf.json         # Tauri v2 configuration (windows, permissions, bundles)
-│   └── src/
-│       └── main.rs             # Tauri commands (compress, extract, verify, convert)
-│
-├── ui/                         # React + TypeScript + Vite frontend
-│   ├── package.json
-│   ├── vite.config.ts
-│   └── src/
-│       ├── pages/              # Home (file manager), CompressView, ExtractView
-│       ├── components/         # Toolbar, ProgressBar, Message, ContextMenu, Icons
-│       └── utils/              # tauriBridge.ts, helpers.ts, preferences.ts
-│
-└── scripts/
-    ├── clean.sh                # Linux cleanup utility (standard, --sweep, --deep)
-    ├── clean.ps1               # Windows PowerShell cleanup utility (standard, -Sweep, -Deep)
-    ├── build-tauri.sh          # Linux rootless build helper
-    ├── setup-deps.sh           # Linux rootless dependencies downloader
-    ├── install-context-menu.reg   # Windows registry shell integration
-    └── uninstall-context-menu.reg # Windows registry shell uninstaller
-```
-
-### Current Status (v0.5.1)
-- **Format:** Native `.dzip` format with adaptive chunk windows (up to 4MB) and LZMA2 Extreme preset.
-- **Foreign Formats:** Read and write support for 14 archive formats (`.zip`, `.7z`, `.tar`, `.tar.gz`, `.tar.bz2`, `.tar.xz`, `.gz`, `.bz2`, `.xz`, read-only for `.rar`).
-- **Features Active:**
-  - Real progress events for `.dzip` compression/decompression.
-  - Smart Unpack (isolates multi-file archives into dedicated folders).
-  - Security Risk Shield (scans for suspicious executable extensions).
-  - Self-Healing ECC (Reed-Solomon shards).
-  - Format converter & integrity checker.
-- **Open-Source Strategy:** Free & open source under MIT / Apache-2.0. Optional monetization via Microsoft Store convenience packaging ($4.99–$9.99).
-
-### Next Tasks to Resume
-1. **Drag-and-Drop to Desktop:** Implement drag-out from the DodaZip file browser onto Windows Explorer or Desktop.
-2. **Multi-Tab File Browser:** Allow multiple folder tabs in the file explorer UI.
-3. **Windows Installer Polishing:** Configure NSIS / MSI branding and custom icons in `src-tauri/tauri.conf.json`.
+### Immediate Next Steps to Resume:
+1. Boot into new hard disk and complete Section 2 & 3 above.
+2. Confirm `cargo test --lib` passes (26/26).
+3. Test UI features in development mode via `npm run tauri dev`.
+4. Proceed to final polish items as requested by the user.

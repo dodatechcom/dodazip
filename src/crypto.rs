@@ -68,12 +68,30 @@ impl EncryptionParams {
 
         reader.read_exact(&mut buf4)?;
         let iterations = u32::from_le_bytes(buf4);
+        if iterations < 1 || iterations > 100 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("Argon2 iterations ({}) out of safe bounds (1..=100)", iterations),
+            ));
+        }
 
         reader.read_exact(&mut buf4)?;
         let memory_cost = u32::from_le_bytes(buf4);
+        if memory_cost < 1024 || memory_cost > 1024 * 1024 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("Argon2 memory cost ({} KiB) out of safe bounds (1024..=1048576 KiB)", memory_cost),
+            ));
+        }
 
         reader.read_exact(&mut buf4)?;
         let parallelism = u32::from_le_bytes(buf4);
+        if parallelism < 1 || parallelism > 64 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("Argon2 parallelism ({}) out of safe bounds (1..=64)", parallelism),
+            ));
+        }
 
         Ok(EncryptionParams { salt, iterations, memory_cost, parallelism })
     }
@@ -90,6 +108,25 @@ pub fn derive_key(
     password: &str,
     params: &EncryptionParams,
 ) -> Result<Zeroizing<[u8; KEY_LEN]>, EncryptionError> {
+    if params.iterations < 1 || params.iterations > 100 {
+        return Err(EncryptionError::KeyDerivation(format!(
+            "Invalid Argon2 iterations count: {} (must be 1..=100)",
+            params.iterations
+        )));
+    }
+    if params.memory_cost < 1024 || params.memory_cost > 1024 * 1024 {
+        return Err(EncryptionError::KeyDerivation(format!(
+            "Invalid Argon2 memory cost: {} KiB (must be 1024..=1048576 KiB)",
+            params.memory_cost
+        )));
+    }
+    if params.parallelism < 1 || params.parallelism > 64 {
+        return Err(EncryptionError::KeyDerivation(format!(
+            "Invalid Argon2 parallelism: {} (must be 1..=64)",
+            params.parallelism
+        )));
+    }
+
     let argon2_params = argon2::Params::new(
         params.memory_cost,
         params.iterations,
@@ -164,7 +201,7 @@ pub enum EncryptionError {
     #[error("Cipher error: {0}")]
     Cipher(String),
 
-    #[error("Decryption failed - wrong password or corrupted data")]
+    #[error("Decryption failed: cryptographic integrity check failed")]
     DecryptionFailed,
 
     #[error("Invalid encrypted data: {0}")]
@@ -248,5 +285,35 @@ mod tests {
         let n1 = random_nonce();
         let n2 = random_nonce();
         assert_ne!(n1, n2, "Two random nonces should not be equal");
+    }
+
+    #[test]
+    fn test_argon2_out_of_bounds_parameters_rejected() {
+        // High iterations (> 100) rejected
+        let p_bad_iter = EncryptionParams {
+            salt: [0u8; SALT_LEN],
+            iterations: 1000,
+            memory_cost: 65536,
+            parallelism: 4,
+        };
+        assert!(derive_key("pass", &p_bad_iter).is_err());
+
+        // Extreme memory cost (> 1GB) rejected
+        let p_bad_mem = EncryptionParams {
+            salt: [0u8; SALT_LEN],
+            iterations: 3,
+            memory_cost: 2 * 1024 * 1024,
+            parallelism: 4,
+        };
+        assert!(derive_key("pass", &p_bad_mem).is_err());
+
+        // Extreme parallelism (> 64) rejected
+        let p_bad_par = EncryptionParams {
+            salt: [0u8; SALT_LEN],
+            iterations: 3,
+            memory_cost: 65536,
+            parallelism: 128,
+        };
+        assert!(derive_key("pass", &p_bad_par).is_err());
     }
 }

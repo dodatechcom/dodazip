@@ -22,7 +22,7 @@ Windows Registry Editor Version 5.00
 "Icon"="\"%PROGRAMFILES%\\DodaZIP\\dodazip.exe\",0"
 
 [HKEY_CLASSES_ROOT\DodaZIP.Archive\shell\extract_smart\command]
-@="\"%PROGRAMFILES%\\DodaZIP\\dodazip.exe\" extract -o \"%1\" -- \"%1\""
+@="\"%PROGRAMFILES%\\DodaZIP\\dodazip.exe\" extract -- \"%1\""
 
 [HKEY_CLASSES_ROOT\DodaZIP.Archive\shell\extract_folder]
 @="Extract to \"%1\\\""
@@ -36,7 +36,7 @@ Windows Registry Editor Version 5.00
 "Icon"="\"%PROGRAMFILES%\\DodaZIP\\dodazip.exe\",0"
 
 [HKEY_CLASSES_ROOT\DodaZIP.Archive\shell\extract_gui\command]
-@="\"%PROGRAMFILES%\\DodaZIP\\dodazip-ui.exe\" extract \"%1\""
+@="\"%PROGRAMFILES%\\DodaZIP\\dodazip-ui.exe\" \"%1\""
 
 [HKEY_CLASSES_ROOT\DodaZIP.Archive\shell\verify]
 @="Verify Integrity"
@@ -71,7 +71,7 @@ Windows Registry Editor Version 5.00
 "Icon"="\"%PROGRAMFILES%\\DodaZIP\\dodazip.exe\",0"
 
 [HKEY_CLASSES_ROOT\*\shell\DodaZIP\shell\compress_gui\command]
-@="\"%PROGRAMFILES%\\DodaZIP\\dodazip-ui.exe\" compress \"%1\""
+@="\"%PROGRAMFILES%\\DodaZIP\\dodazip-ui.exe\" --compress \"%1\""
 
 
 ; --- Cascading context menu for all directories ---
@@ -99,4 +99,4 @@ Windows Registry Editor Version 5.00
 "Icon"="\"%PROGRAMFILES%\\DodaZIP\\dodazip.exe\",0"
 
 [HKEY_CLASSES_ROOT\Directory\shell\DodaZIP\shell\compress_gui\command]
-@="\"%PROGRAMFILES%\\DodaZIP\\dodazip-ui.exe\" compress \"%1\""
+@="\"%PROGRAMFILES%\\DodaZIP\\dodazip-ui.exe\" --compress \"%1\""

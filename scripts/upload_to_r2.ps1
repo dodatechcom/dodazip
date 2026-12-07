@@ -2,22 +2,29 @@
 # DodaZip Cloudflare R2 Upload Script
 # ==============================================================================
 param(
-    [string]$SourceFile = "R2Bucket\latest.json",
+    [string]$SourceFile = "$PSScriptRoot\..\dodazip\latest.json",
     [string]$ObjectKey = "dodazip/latest.json",
     [string]$ContentType = "application/json",
-    [string]$BucketName = "dodatech-updates"
+    [string]$BucketName = "dodatech-updates",
+    [string]$EnvFile = ""
 )
 
-$envFile = "C:\projects\My-Files\cloudflare.env"
-if (-not (Test-Path $envFile)) {
-    Write-Error "Could not find $envFile! Please ensure your Cloudflare credentials are saved."
-    exit 1
+if (-not $EnvFile) {
+    if ($env:CLOUDFLARE_ENV_FILE -and (Test-Path $env:CLOUDFLARE_ENV_FILE)) {
+        $EnvFile = $env:CLOUDFLARE_ENV_FILE
+    } elseif (Test-Path "$PSScriptRoot\..\cloudflare.env") {
+        $EnvFile = "$PSScriptRoot\..\cloudflare.env"
+    } elseif (Test-Path "C:\projects\My-Files\cloudflare.env") {
+        $EnvFile = "C:\projects\My-Files\cloudflare.env"
+    }
 }
 
-# Load credentials
-Get-Content $envFile | ForEach-Object {
-    if ($_ -match '^\s*([^#=]+)\s*=\s*(.*)$') {
-        [Environment]::SetEnvironmentVariable($matches[1].Trim(), $matches[2].Trim(), "Process")
+if ($EnvFile -and (Test-Path $EnvFile)) {
+    # Load credentials
+    Get-Content $EnvFile | ForEach-Object {
+        if ($_ -match '^\s*([^#=]+)\s*=\s*(.*)$') {
+            [Environment]::SetEnvironmentVariable($matches[1].Trim(), $matches[2].Trim(), "Process")
+        }
     }
 }
 
@@ -53,6 +60,7 @@ try {
     } else {
         Write-Host "Cloudflare response:" -ForegroundColor Yellow
         $response | ConvertTo-Json -Depth 4
+        exit 1
     }
 } catch {
     Write-Host "Upload failed:" -ForegroundColor Red
@@ -62,4 +70,5 @@ try {
         Write-Host $_.Exception.Message -ForegroundColor Red
     }
     Write-Host "`nPlease ensure your Cloudflare API Token has the permission: Account -> Workers R2 Storage -> Edit" -ForegroundColor Yellow
+    exit 1
 }

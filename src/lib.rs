@@ -28,9 +28,9 @@ pub use format::{
 pub use chunk::{compress, decompress, blake3_hash, Chunk, ChunkedReader, FastCDCIterator};
 
 // --- Archive builder / reader ---
-pub use archive::{ArchiveBuilder, ArchiveReader, ArchiveError};
+pub use archive::{ArchiveBuilder, ArchiveReader, ArchiveError, ExtractionSummary, RepairSummary, sanitize_relative_path};
 pub use archive::{
-    split_archive_into_volumes, secure_delete, is_portable_mode, get_config_dir,
+    split_archive_into_volumes, join_volumes, secure_delete, is_portable_mode, get_config_dir,
 };
 
 // --- Cryptography ---

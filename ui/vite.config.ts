@@ -1,8 +1,9 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { viteRealFsPlugin } from './viteFsPlugin'
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), viteRealFsPlugin()],
   clearScreen: false,
   server: {
     port: 5173,

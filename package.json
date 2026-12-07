@@ -5,6 +5,6 @@
     "dev": "npm --prefix ui run dev",
     "build": "npm --prefix ui run build",
     "tauri": "npm --prefix ui exec -- tauri",
-    "clean": "cargo clean && rm -rf src-tauri/target ui/dist"
+    "clean": "cargo clean && node -e \"const fs=require('fs'); ['src-tauri/target', 'ui/dist'].forEach(p => fs.rmSync(p, { recursive: true, force: true }))\""
   }
 }

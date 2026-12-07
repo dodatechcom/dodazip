@@ -96,6 +96,11 @@ LANGUAGES_METADATA = [
 
 # Base English dictionary
 EN = {
+    'menu.file': 'File',
+    'menu.home': 'Home',
+    'menu.tools': 'Tools',
+    'menu.help': 'Help',
+    'toolbar.back': 'Back',
     'toolbar.new': 'New',
     'toolbar.open': 'Open',
     'toolbar.addTo': 'Add To',
@@ -123,6 +128,10 @@ EN = {
     'settings.title': 'Settings',
     'settings.subtitle': 'Preferences, Updates & Associations',
     'settings.general': 'General & Appearance',
+    'settings.appearanceTab': 'Appearance & Help',
+    'settings.associationsTab': 'File Associations',
+    'settings.languageTab': 'Language',
+    'settings.updatesTab': 'Software Updates',
     'settings.language': 'Interface Language (88 Languages)',
     'settings.languageDesc': 'Select your preferred language for the DodaZip interface',
     'settings.languageSearch': 'Search language by name or native name...',

@@ -25,14 +25,11 @@ export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
       if (e.key === 'Escape' && !busy) {
         e.preventDefault()
         onClose()
-      } else if (e.key === 'Enter' && !busy) {
-        e.preventDefault()
-        onConfirm()
       }
     }
     window.addEventListener('keydown', handleKey)
     return () => window.removeEventListener('keydown', handleKey)
-  }, [isOpen, busy, onConfirm, onClose])
+  }, [isOpen, busy, onClose])
 
   if (!isOpen || targets.length === 0) return null
 
@@ -199,6 +196,7 @@ export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
             className="modal-btn-cancel"
             onClick={busy ? undefined : onClose}
             disabled={busy}
+            autoFocus
           >
             Cancel <span className="modal-key-hint">Esc</span>
           </button>
@@ -214,11 +212,9 @@ export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
             }}
             onClick={onConfirm}
             disabled={busy}
-            autoFocus
           >
             {isSecure ? <IconShred size={14} /> : <IconTrash size={14} />}
             <span>{busy ? 'Processing...' : isSecure ? 'Shred Permanently' : 'Delete'}</span>
-            <span className="modal-key-hint">↵ Enter</span>
           </button>
         </div>
       </div>

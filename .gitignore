@@ -8,6 +8,8 @@ ui/dist/
 dist/
 build/
 R2Bucket/releases/
+dodazip/releases/
+DodaZip-SourceCode.zip
 
 # Tauri generated files
 /src-tauri/gen/schemas/

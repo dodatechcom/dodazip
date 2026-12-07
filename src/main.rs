@@ -1,12 +1,15 @@
 use std::path::{Path, PathBuf};
 use std::fs::File;
 
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 use clap::{Parser, Subcommand};
 use anyhow::{Context, Result};
 
 use dodazip::*;
 use dodazip::format::{Codec, CompressionLevel};
-use std::io::Read;
+use std::io::{Read, Write};
 
 #[derive(Parser)]
 #[command(name = "dodazip")]
@@ -18,6 +21,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    #[command(alias = "c", alias = "a", alias = "add")]
     Compress {
         #[arg(short, long)]
         output: PathBuf,
@@ -28,8 +32,13 @@ enum Commands {
         #[arg(short, long, default_value = "zstd")]
         codec: CodecArg,
 
+        /// Enable content-defined deduplication (enabled by default)
         #[arg(long, default_value = "true")]
         dedup: bool,
+
+        /// Disable content-defined chunk deduplication
+        #[arg(long)]
+        no_dedup: bool,
 
         /// Password for encryption.
         ///
@@ -48,9 +57,15 @@ enum Commands {
         #[arg(long, value_enum)]
         ecc: Option<EccLevelArg>,
 
+        /// Input files or directories (can also be passed with -i/--input)
+        #[arg(short, long = "input")]
+        input: Vec<PathBuf>,
+
+        #[arg(value_name = "INPUTS")]
         inputs: Vec<PathBuf>,
     },
 
+    #[command(alias = "x", alias = "e")]
     Extract {
         #[arg(short, long, default_value = ".")]
         output: PathBuf,
@@ -64,6 +79,7 @@ enum Commands {
         archive: PathBuf,
     },
 
+    #[command(alias = "l", alias = "ls")]
     List {
         #[arg(long, conflicts_with = "password_stdin")]
         password: Option<String>,
@@ -74,8 +90,31 @@ enum Commands {
         archive: PathBuf,
     },
 
+    #[command(alias = "t", alias = "verify", alias = "v")]
+    Test {
+        #[arg(long, conflicts_with = "password_stdin")]
+        password: Option<String>,
+
+        #[arg(long, default_value = "false")]
+        password_stdin: bool,
+
+        archive: PathBuf,
+    },
+
+    #[command(alias = "b")]
     Bench {
         file: Option<PathBuf>,
+    },
+
+    #[command(alias = "s", alias = "rm")]
+    Shred {
+        /// Force shred without confirmation
+        #[arg(short, long)]
+        force: bool,
+
+        /// Target files or directories to permanently shred
+        #[arg(required = true)]
+        paths: Vec<PathBuf>,
     },
 
     #[cfg(feature = "fuse")]
@@ -185,9 +224,15 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
 
     match cli.command {
-        Commands::Compress { output, level, codec, dedup, password, password_stdin, ecc, inputs } => {
+        Commands::Compress { output, level, codec, dedup, no_dedup, password, password_stdin, ecc, input, inputs } => {
+            let mut all_inputs = input;
+            all_inputs.extend(inputs);
+            if all_inputs.is_empty() {
+                anyhow::bail!("No input files or directories specified (pass via -i/--input or as positional arguments)");
+            }
+            let effective_dedup = dedup && !no_dedup;
             let pw = resolve_password(password, password_stdin)?;
-            compress_command(&output, level, codec, dedup, pw.as_deref(), ecc, &inputs)
+            compress_command(&output, level, codec, effective_dedup, pw.as_deref(), ecc, &all_inputs)
         }
         Commands::Extract { output, password, password_stdin, archive } => {
             let pw = resolve_password(password, password_stdin)?;
@@ -197,8 +242,15 @@ fn main() -> Result<()> {
             let pw = resolve_password(password, password_stdin)?;
             list_command(pw.as_deref(), &archive)
         }
+        Commands::Test { password, password_stdin, archive } => {
+            let pw = resolve_password(password, password_stdin)?;
+            test_command(pw.as_deref(), &archive)
+        }
         Commands::Bench { file } => {
             bench_command(&file)
+        }
+        Commands::Shred { force, paths } => {
+            shred_command(force, &paths)
         }
         #[cfg(feature = "fuse")]
         Commands::Mount { archive, mount_point, password, password_stdin } => {
@@ -248,6 +300,12 @@ fn compress_command(
 
     let fmt = detect_format(output);
     if fmt != "dzip" {
+        if password.is_some() {
+            anyhow::bail!("Encryption (--password) is only supported for .dzip archives");
+        }
+        if ecc.is_some() {
+            anyhow::bail!("Error correction (--ecc) is only supported for .dzip archives");
+        }
         return compress_foreign(output, fmt, inputs);
     }
 
@@ -322,6 +380,10 @@ fn compress_command(
         let mut writer = std::io::BufWriter::new(file);
         builder.build(&mut writer)
             .with_context(|| "Archive build failed")?;
+        writer.flush()
+            .with_context(|| format!("Failed to flush temp file: {:?}", tmp_path))?;
+        writer.get_ref().sync_all()
+            .with_context(|| format!("Failed to sync temp file: {:?}", tmp_path))?;
     }
     std::fs::rename(&tmp_path, output)
         .with_context(|| format!("Failed to rename {:?} to {:?}", tmp_path, output))?;
@@ -512,13 +574,13 @@ fn add_dir_to_zip<W: std::io::Write + std::io::Seek>(
     for entry in walkdir::WalkDir::new(dir) {
         let entry = entry?;
         let rel = entry.path().strip_prefix(dir).unwrap();
-        let name = Path::new(prefix).join(rel).to_string_lossy().to_string();
+        let name = Path::new(prefix).join(rel).to_string_lossy().replace('\\', "/");
         if entry.file_type().is_dir() {
             let dir_opts = zip::write::FileOptions::<()>::default();
-            zip.add_directory(name, dir_opts)?;
+            zip.add_directory(&name, dir_opts)?;
         } else {
             let file_opts = get_optimal_zip_options(entry.path());
-            zip.start_file(name, file_opts)?;
+            zip.start_file(&name, file_opts)?;
             let mut f = File::open(entry.path())?;
             std::io::copy(&mut f, zip)?;
         }
@@ -535,7 +597,7 @@ fn add_dir_to_7z(
         let entry = entry?;
         if entry.file_type().is_dir() { continue; }
         let rel = entry.path().strip_prefix(dir).unwrap();
-        let name = Path::new(prefix).join(rel).to_string_lossy().to_string();
+        let name = Path::new(prefix).join(rel).to_string_lossy().replace('\\', "/");
         let e = sevenz_rust::SevenZArchiveEntry::from_path(entry.path(), name);
         sevenz.push_archive_entry(e, Some(File::open(entry.path())?))?;
     }
@@ -556,12 +618,13 @@ fn add_directory_tracking_size(
                 .with_context(|| format!("Failed to read metadata for {:?}", entry.path()))?;
             total += meta.len();
 
+            let base = dir.parent().unwrap_or(dir);
             let rel_path = entry
                 .path()
-                .strip_prefix(dir)
+                .strip_prefix(base)
                 .unwrap_or(entry.path())
                 .to_string_lossy()
-                .to_string();
+                .replace('\\', "/");
 
             builder.add_file(entry.path(), Some(&rel_path))?;
             println!("    Added: {}", rel_path);
@@ -571,6 +634,14 @@ fn add_directory_tracking_size(
 }
 
 fn detect_format(path: &Path) -> &'static str {
+    // 1. Check DodaZip magic header directly
+    if let Ok(mut f) = std::fs::File::open(path) {
+        let mut magic = [0u8; 8];
+        if f.read_exact(&mut magic).is_ok() && &magic == dodazip::MAGIC_BYTES {
+            return "dzip";
+        }
+    }
+
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     if name.ends_with(".tar.gz") || name.ends_with(".tgz") {
         return "tar.gz";
@@ -581,17 +652,36 @@ fn detect_format(path: &Path) -> &'static str {
     if name.ends_with(".tar.xz") || name.ends_with(".txz") {
         return "tar.xz";
     }
-    match path.extension().and_then(|e| e.to_str()).unwrap_or("") {
-        e if e.eq_ignore_ascii_case("dzip") => "dzip",
-        e if e.eq_ignore_ascii_case("zip") => "zip",
-        e if e.eq_ignore_ascii_case("7z") => "7z",
-        e if e.eq_ignore_ascii_case("rar") => "rar",
-        e if e.eq_ignore_ascii_case("tar") => "tar",
-        e if e.eq_ignore_ascii_case("gz") => "gz",
-        e if e.eq_ignore_ascii_case("bz2") => "bz2",
-        e if e.eq_ignore_ascii_case("xz") => "xz",
-        _ => "dzip",
+    if name.ends_with(".tar.br") || name.ends_with(".tbr") {
+        return "tar.br";
     }
+    match path.extension().and_then(|e| e.to_str()).unwrap_or("") {
+        e if e.eq_ignore_ascii_case("dzip") => return "dzip",
+        e if e.eq_ignore_ascii_case("zip") => return "zip",
+        e if e.eq_ignore_ascii_case("7z") => return "7z",
+        e if e.eq_ignore_ascii_case("rar") => return "rar",
+        e if e.eq_ignore_ascii_case("tar") => return "tar",
+        e if e.eq_ignore_ascii_case("gz") => return "gz",
+        e if e.eq_ignore_ascii_case("bz2") => return "bz2",
+        e if e.eq_ignore_ascii_case("xz") => return "xz",
+        e if e.eq_ignore_ascii_case("br") => return "br",
+        _ => {}
+    }
+
+    if let Ok(Some(kind)) = infer::get_from_path(path) {
+        match kind.mime_type() {
+            "application/zip" => return "zip",
+            "application/x-7z-compressed" => return "7z",
+            "application/vnd.rar" | "application/x-rar-compressed" => return "rar",
+            "application/x-tar" => return "tar",
+            "application/gzip" => return "gz",
+            "application/x-bzip2" => return "bz2",
+            "application/x-xz" => return "xz",
+            _ => {}
+        }
+    }
+
+    "dzip"
 }
 
 fn list_tar_entries(path: &Path) -> Result<Vec<(String, u64)>> {
@@ -601,7 +691,7 @@ fn list_tar_entries(path: &Path) -> Result<Vec<(String, u64)>> {
     for entry in archive.entries()? {
         let entry = entry?;
         let path = entry.path()?.to_string_lossy().to_string();
-        if path.ends_with('/') { continue; }
+        if entry.header().entry_type().is_dir() || path.ends_with('/') || path.ends_with('\\') { continue; }
         entries.push((path, entry.size()));
     }
     Ok(entries)
@@ -615,7 +705,7 @@ fn list_targz_entries(path: &Path) -> Result<Vec<(String, u64)>> {
     for entry in archive.entries()? {
         let entry = entry?;
         let path = entry.path()?.to_string_lossy().to_string();
-        if path.ends_with('/') { continue; }
+        if entry.header().entry_type().is_dir() || path.ends_with('/') || path.ends_with('\\') { continue; }
         entries.push((path, entry.size()));
     }
     Ok(entries)
@@ -629,7 +719,7 @@ fn list_tarbz2_entries(path: &Path) -> Result<Vec<(String, u64)>> {
     for entry in archive.entries()? {
         let entry = entry?;
         let path = entry.path()?.to_string_lossy().to_string();
-        if path.ends_with('/') { continue; }
+        if entry.header().entry_type().is_dir() || path.ends_with('/') || path.ends_with('\\') { continue; }
         entries.push((path, entry.size()));
     }
     Ok(entries)
@@ -643,7 +733,7 @@ fn list_tarxz_entries(path: &Path) -> Result<Vec<(String, u64)>> {
     for entry in archive.entries()? {
         let entry = entry?;
         let path = entry.path()?.to_string_lossy().to_string();
-        if path.ends_with('/') { continue; }
+        if entry.header().entry_type().is_dir() || path.ends_with('/') || path.ends_with('\\') { continue; }
         entries.push((path, entry.size()));
     }
     Ok(entries)
@@ -679,6 +769,10 @@ fn list_xz_entry(path: &Path) -> Result<Vec<(String, u64)>> {
     Ok(vec![(base, data.len() as u64)])
 }
 
+fn sanitize_relative_path(raw: &str) -> Option<PathBuf> {
+    dodazip::sanitize_relative_path(raw)
+}
+
 fn extract_command(output: &PathBuf, password: Option<&str>, archive: &PathBuf) -> Result<()> {
     use std::fs::File;
     use std::time::Instant;
@@ -711,7 +805,11 @@ fn extract_command(output: &PathBuf, password: Option<&str>, archive: &PathBuf) 
             for i in 0..zip.len() {
                 let mut entry = zip.by_index(i)?;
                 if entry.is_dir() { continue; }
-                let out_path = output.join(entry.name());
+                let safe_rel = match sanitize_relative_path(&entry.name().replace('\\', "/")) {
+                    Some(p) => p,
+                    None => continue,
+                };
+                let out_path = output.join(&safe_rel);
                 if let Some(parent) = out_path.parent() {
                     std::fs::create_dir_all(parent)?;
                 }
@@ -720,14 +818,19 @@ fn extract_command(output: &PathBuf, password: Option<&str>, archive: &PathBuf) 
             }
         }
         "7z" => {
+            let pw = password.map(sevenz_rust::Password::from).unwrap_or(sevenz_rust::Password::empty());
             let mut sevenz = sevenz_rust::SevenZReader::open(
                 archive,
-                sevenz_rust::Password::empty(),
+                pw,
             ).with_context(|| "Failed to read 7z archive")?;
             entry_count = sevenz.archive().files.len();
             sevenz.for_each_entries(|entry, reader| -> Result<bool, sevenz_rust::Error> {
                 if entry.is_directory() { return Ok(true); }
-                let out_path = output.join(&entry.name);
+                let safe_rel = match sanitize_relative_path(&entry.name.replace('\\', "/")) {
+                    Some(p) => p,
+                    None => return Ok(true),
+                };
+                let out_path = output.join(&safe_rel);
                 if let Some(parent) = out_path.parent() {
                     std::fs::create_dir_all(parent)
                         .map_err(|e| sevenz_rust::Error::io(e))?;
@@ -750,9 +853,16 @@ fn extract_command(output: &PathBuf, password: Option<&str>, archive: &PathBuf) 
                     rar_archive = header.skip()?;
                     continue;
                 }
-                count += 1;
                 let rel_path = entry.filename.to_string_lossy().to_string();
-                let out_path = output.join(&rel_path);
+                let safe_rel = match sanitize_relative_path(&rel_path.replace('\\', "/")) {
+                    Some(p) => p,
+                    None => {
+                        rar_archive = header.skip()?;
+                        continue;
+                    }
+                };
+                count += 1;
+                let out_path = output.join(&safe_rel);
                 if let Some(parent) = out_path.parent() {
                     std::fs::create_dir_all(parent)?;
                 }
@@ -837,13 +947,17 @@ fn extract_tar_container<R: Read>(reader: R, output: &Path) -> Result<(u64, Vec<
         let mut entry = entry_res?;
         let path = entry.path()?.to_string_lossy().to_string();
         let size = entry.size();
-        if path.ends_with('/') {
-            let out_path = output.join(&path);
+        let safe_rel = match sanitize_relative_path(&path.replace('\\', "/")) {
+            Some(p) => p,
+            None => continue,
+        };
+        if entry.header().entry_type().is_dir() || path.ends_with('/') || path.ends_with('\\') {
+            let out_path = output.join(&safe_rel);
             std::fs::create_dir_all(&out_path)?;
             continue;
         }
-        entries.push((path.clone(), size));
-        let out_path = output.join(&path);
+        entries.push((safe_rel.to_string_lossy().to_string(), size));
+        let out_path = output.join(&safe_rel);
         if let Some(parent) = out_path.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -878,9 +992,13 @@ fn list_command(password: Option<&str>, archive: &PathBuf) -> Result<()> {
             }).collect()
         }
         "7z" => {
+            let pwd = match password {
+                Some(p) => sevenz_rust::Password::from(p),
+                None    => sevenz_rust::Password::empty(),
+            };
             let sevenz = sevenz_rust::SevenZReader::open(
                 archive,
-                sevenz_rust::Password::empty(),
+                pwd,
             )?;
             let files = &sevenz.archive().files;
             files.iter().filter_map(|e| {
@@ -932,6 +1050,126 @@ fn bench_command(file: &Option<PathBuf>) -> Result<()> {
 
     println!("Running benchmarks with {} bytes of test data...\n", test_data.len());
     archive::benchmark_compression(&test_data);
+    Ok(())
+}
+
+fn test_command(password: Option<&str>, archive: &PathBuf) -> Result<()> {
+    use std::time::Instant;
+    println!("Testing archive integrity: {:?} ({})", archive, detect_format(archive));
+    let start = Instant::now();
+
+    match detect_format(archive) {
+        "dzip" => {
+            let file = File::open(archive)
+                .with_context(|| format!("Failed to open archive: {:?}", archive))?;
+            let mut reader = std::io::BufReader::new(file);
+            let mut arc = ArchiveReader::new(&mut reader, password)?;
+            if arc.is_encrypted() {
+                println!("Password verified successfully.");
+            }
+            let total = arc.entries().len();
+            println!("Verifying {} entries with BLAKE3 checksums & parity...", total);
+            for idx in 0..total {
+                let name = arc.entries()[idx].path.clone();
+                match arc.read_file_by_index(idx) {
+                    Ok(bytes) => {
+                        println!("  ✓ [{}/{}] {} ({} bytes)", idx + 1, total, name, bytes.len());
+                    }
+                    Err(e) => {
+                        anyhow::bail!("Integrity check FAILED on {}: {:?}", name, e);
+                    }
+                }
+            }
+            println!("\n=== Verification Succeeded: All files 100% intact ({:.2?}) ===", start.elapsed());
+        }
+        "zip" => {
+            let file = File::open(archive)?;
+            let mut zip = zip::ZipArchive::new(file)
+                .with_context(|| "Failed to read ZIP archive")?;
+            println!("Verifying {} entries...", zip.len());
+            for i in 0..zip.len() {
+                let mut entry = zip.by_index(i)?;
+                let name = entry.name().to_string();
+                if entry.is_dir() { continue; }
+                let mut sink = std::io::sink();
+                std::io::copy(&mut entry, &mut sink)
+                    .with_context(|| format!("Corrupted ZIP entry: {}", name))?;
+                println!("  ✓ {}", name);
+            }
+            println!("\n=== Verification Succeeded: All files 100% intact ({:.2?}) ===", start.elapsed());
+        }
+        "tar" | "tar.gz" | "tar.bz2" | "tar.xz" => {
+            let file = File::open(archive)?;
+            let fmt = detect_format(archive);
+            let reader: Box<dyn Read> = match fmt {
+                "tar.gz" => Box::new(flate2::read::GzDecoder::new(file)),
+                "tar.bz2" => Box::new(bzip2::read::BzDecoder::new(file)),
+                "tar.xz" => Box::new(xz2::read::XzDecoder::new(file)),
+                _ => Box::new(file),
+            };
+            let mut archive = tar::Archive::new(reader);
+            for entry_res in archive.entries()? {
+                let mut entry = entry_res?;
+                let path = entry.path()?.to_string_lossy().to_string();
+                if entry.header().entry_type().is_dir() { continue; }
+                let mut sink = std::io::sink();
+                std::io::copy(&mut entry, &mut sink)
+                    .with_context(|| format!("Corrupted TAR entry: {}", path))?;
+                println!("  ✓ {}", path);
+            }
+            println!("\n=== Verification Succeeded: All files 100% intact ({:.2?}) ===", start.elapsed());
+        }
+        _ => {
+            println!("Verification is not supported for format: {}", detect_format(archive));
+        }
+    }
+
+    Ok(())
+}
+
+fn shred_command(force: bool, paths: &[PathBuf]) -> Result<()> {
+    if !force {
+        use std::io::{self, Write};
+        print!("Are you sure you want to permanently shred {} target(s)? [y/N]: ", paths.len());
+        io::stdout().flush()?;
+        let mut response = String::new();
+        io::stdin().read_line(&mut response)?;
+        let trimmed = response.trim();
+        if !trimmed.eq_ignore_ascii_case("y") && !trimmed.eq_ignore_ascii_case("yes") {
+            println!("Aborted.");
+            return Ok(());
+        }
+    }
+    for path in paths {
+        if !path.exists() {
+            eprintln!("Warning: Path does not exist: {:?}", path);
+            continue;
+        }
+        if path.is_file() {
+            println!("Shredding file (3-pass DoD 5220.22-M): {:?}", path);
+            dodazip::secure_delete(path)
+                .with_context(|| format!("Failed to shred {:?}", path))?;
+        } else if path.is_dir() {
+            println!("Shredding directory tree: {:?}", path);
+            shred_dir_recursive(path)?;
+        }
+    }
+    println!("\n=== Shredding Complete: All target sectors permanently sanitized ===");
+    Ok(())
+}
+
+fn shred_dir_recursive(dir: &Path) -> Result<()> {
+    for entry in walkdir::WalkDir::new(dir).contents_first(true) {
+        let entry = entry?;
+        let p = entry.path();
+        if p.is_file() {
+            println!("  Shredding file: {:?}", p);
+            dodazip::secure_delete(p).with_context(|| format!("Failed to shred {:?}", p))?;
+        } else if p.is_dir() && p != dir {
+            std::fs::remove_dir(p).ok();
+        }
+    }
+    std::fs::remove_dir(dir).ok();
     Ok(())
 }
 

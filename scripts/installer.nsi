@@ -3,10 +3,11 @@
 ; ==============================================================================
 
 !define PRODUCT_NAME "DodaZip"
-!define PRODUCT_VERSION "0.2.0"
+!define PRODUCT_VERSION "0.2.2"
 !define PRODUCT_PUBLISHER "DodaTech"
 !define PRODUCT_WEB_SITE "https://dodatech.com/docs/dodazip/"
-!define PRODUCT_DIR_REGKEY "Software\Microsoft\Windows\CurrentVersion\App Paths\dodazip-ui.exe"
+!define PRODUCT_APP_PATHS_KEY "Software\Microsoft\Windows\CurrentVersion\App Paths\dodazip-ui.exe"
+!define PRODUCT_DIR_REGKEY "Software\DodaTech\DodaZip"
 !define PRODUCT_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}"
 !define PRODUCT_UNINST_ROOT_KEY "HKCU"
 
@@ -42,9 +43,12 @@ Var State_Pkgs
 
 ; General
 Name "${PRODUCT_NAME} ${PRODUCT_VERSION}"
-OutFile "..\dist\DodaZip-Setup-v0.2.0.exe"
+!ifndef OUT_FILE
+  !define OUT_FILE "..\dist\DodaZip-Setup-v0.2.2.exe"
+!endif
+OutFile "${OUT_FILE}"
 InstallDir "$LOCALAPPDATA\Programs\${PRODUCT_NAME}"
-InstallDirRegKey ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_DIR_REGKEY}" ""
+InstallDirRegKey ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_DIR_REGKEY}" "InstallDir"
 RequestExecutionLevel user
 
 ; Icons
@@ -192,13 +196,25 @@ FunctionEnd
 ; Installation Section
 ; ==============================================================================
 Section "MainSection" SEC01
+  ; Ensure any running DodaZip process is closed so binaries can be overwritten
+  nsExec::ExecToStack 'taskkill /F /IM dodazip-ui.exe'
+  Pop $0
+  Pop $1
+  nsExec::ExecToStack 'taskkill /F /IM dodazip.exe'
+  Pop $0
+  Pop $1
+  Sleep 500
+
   SetOutPath "$INSTDIR"
   SetOverwrite on
 
   ; Install Binaries and Assets
-  File "..\target\release\dodazip-ui.exe"
-  File "..\target\release\dodazip.exe"
-  File "..\target\release\WebView2Loader.dll"
+!ifndef BIN_DIR
+  !define BIN_DIR "..\target\release"
+!endif
+  File "${BIN_DIR}\dodazip-ui.exe"
+  File "${BIN_DIR}\dodazip.exe"
+  File "${BIN_DIR}\WebView2Loader.dll"
   File "..\src-tauri\icons\icon.ico"
   File "..\src-tauri\icons\dzip_file.ico"
   File "..\README.md"
@@ -311,7 +327,8 @@ Section "MainSection" SEC01
   System::Call 'shell32.dll::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
 
   ; Register with Windows Add/Remove Programs
-  WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_DIR_REGKEY}" "" "$INSTDIR\dodazip-ui.exe"
+  WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_APP_PATHS_KEY}" "" "$INSTDIR\dodazip-ui.exe"
+  WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_DIR_REGKEY}" "InstallDir" "$INSTDIR"
   WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "DisplayName" "${PRODUCT_NAME}"
   WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "DisplayIcon" "$INSTDIR\icon.ico"
@@ -330,6 +347,15 @@ SectionEnd
 ; Uninstallation Section
 ; ==============================================================================
 Section "Uninstall"
+  ; Ensure any running DodaZip process is closed before removing files
+  nsExec::ExecToStack 'taskkill /F /IM dodazip-ui.exe'
+  Pop $0
+  Pop $1
+  nsExec::ExecToStack 'taskkill /F /IM dodazip.exe'
+  Pop $0
+  Pop $1
+  Sleep 500
+
   ; Remove Files
   Delete "$INSTDIR\dodazip-ui.exe"
   Delete "$INSTDIR\dodazip.exe"
@@ -382,7 +408,10 @@ Section "Uninstall"
   !insertmacro UnregisterSFA "xz"
   !insertmacro UnregisterSFA "iso"
   !insertmacro UnregisterSFA "cab"
+  !insertmacro UnregisterSFA "deb"
+  !insertmacro UnregisterSFA "dmg"
 
+  DeleteRegKey ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_APP_PATHS_KEY}"
   DeleteRegKey ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_DIR_REGKEY}"
   DeleteRegKey ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}"
 

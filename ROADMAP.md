@@ -4,6 +4,17 @@ This document tracks planned features, enhancements, and architectural milestone
 
 ---
 
+## 🎯 Completed in v0.2.0 - v0.2.5 (Current Release)
+
+* ✅ **Self-Healing Parity Repair (`repair_archive`)**: Reconstructs damaged chunks from Reed-Solomon parity records on demand.
+* ✅ **Fault-Tolerant Data Salvage**: Automatic continuation of archive extraction to recover all intact files when corruption occurs.
+* ✅ **Multi-Core Rayon Parallel Encryption & ECC**: High-throughput parallel processing across modern multi-core processors.
+* ✅ **Precision Error Messaging**: Clear separation between wrong passwords and disk data corruption.
+* ✅ **Real-Time Cancellation & Streaming Progress**: Instant Esc/Cancel support with non-blocking background workers.
+* ✅ **Multi-Tab File Explorer & Acrylic UI**: Tabbed file navigation, dark/light modes, and DoD 3-pass permanent file shredder.
+
+---
+
 ## 🎯 v0.3.0 Milestone: Portability & Distribution
 
 ### 1. 📦 Self-Extracting Archives (SFX)

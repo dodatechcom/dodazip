@@ -1,9 +1,8 @@
-import React, { useState, useEffect } from 'react'
-import { safeInvoke as invoke, safeListen as listen, safePickDirectory } from '../utils/tauriBridge'
-import { ProgressBar } from './ProgressBar'
+import React, { useState, useEffect, useRef } from 'react'
+import { safeInvoke as invoke, safeListen as listen, safePickDirectory, safePickArchiveOrFile } from '../utils/tauriBridge'
 import { Message } from './Message'
 import { IconDzip, IconZip, IconSevenZ, IconVolume, IconShieldOk } from './Icons'
-import { getPathBaseName, getParentPath, joinPath, isWindowsRoot } from '../utils/helpers'
+import { getPathBaseName, getParentPath, joinPath } from '../utils/helpers'
 
 export interface CompressModalProps {
   isOpen: boolean
@@ -11,49 +10,31 @@ export interface CompressModalProps {
   selectedFiles: string[]
   currentDir: string
   onSuccess?: (outputPath: string) => void
+  vaultMode?: boolean
 }
 
 const FORMAT_OPTIONS = [
-  { ext: '.dzip', label: '.dzip', badge: 'Vault', color: '#2563eb' },
-  { ext: '.zip',  label: '.zip',  badge: 'Universal', color: '#0891b2' },
-  { ext: '.7z',   label: '.7z',   badge: 'High Ratio', color: '#7c3aed' },
+  { ext: '.dzip',    label: '.dzip',    badge: 'Vault', color: '#2563eb' },
+  { ext: '.zip',     label: '.zip',     badge: 'Universal', color: '#0891b2' },
+  { ext: '.7z',      label: '.7z',      badge: 'High Ratio', color: '#7c3aed' },
+  { ext: '.tar.br',  label: '.tar.br',  badge: 'Brotli', color: '#ea580c' },
+  { ext: '.tar.zst', label: '.tar.zst', badge: 'Zstd', color: '#0d9488' },
 ]
 
 /** Computes an intuitive default archive file path based on selected target(s) and current directory */
 function computeDefaultArchivePath(selectedFiles: string[], currentDir: string, ext: string = '.dzip'): string {
-  if (selectedFiles && selectedFiles.length === 1) {
+  if (selectedFiles && selectedFiles.length > 0) {
     const rawPath = selectedFiles[0]
     const base = getPathBaseName(rawPath)
     const stem = base
-      .replace(/\.tar\.(gz|bz2|xz)$/i, '')
-      .replace(/\.(dzip|zip|7z|rar|tar|gz|bz2|xz)$/i, '')
+      .replace(/\.tar\.(gz|bz2|xz|br|zst|lz4)$/i, '')
+      .replace(/\.(dzip|zip|7z|rar|tar|gz|bz2|xz|br|zst|lz4)$/i, '')
       .replace(/\.[a-zA-Z0-9_-]+$/i, '') || base
     const parent = getParentPath(rawPath) || currentDir
     return parent ? joinPath(parent, `${stem}${ext}`) : `${stem}${ext}`
   }
 
-  if (selectedFiles && selectedFiles.length > 1) {
-    if (currentDir) {
-      const dirBase = getPathBaseName(currentDir)
-      if (dirBase && !isWindowsRoot(dirBase) && dirBase !== '/' && dirBase !== '\\') {
-        return joinPath(currentDir, `${dirBase}${ext}`)
-      }
-    }
-    const firstPath = selectedFiles[0]
-    const firstBase = getPathBaseName(firstPath)
-    const firstStem = firstBase
-      .replace(/\.tar\.(gz|bz2|xz)$/i, '')
-      .replace(/\.(dzip|zip|7z|rar|tar|gz|bz2|xz)$/i, '')
-      .replace(/\.[a-zA-Z0-9_-]+$/i, '') || firstBase
-    const parent = currentDir || getParentPath(firstPath) || ''
-    return parent ? joinPath(parent, `${firstStem}${ext}`) : `${firstStem}${ext}`
-  }
-
   if (currentDir) {
-    const dirBase = getPathBaseName(currentDir)
-    if (dirBase && !isWindowsRoot(dirBase) && dirBase !== '/' && dirBase !== '\\') {
-      return joinPath(currentDir, `${dirBase}${ext}`)
-    }
     return joinPath(currentDir, `archive${ext}`)
   }
 
@@ -66,7 +47,9 @@ export const CompressModal: React.FC<CompressModalProps> = ({
   selectedFiles,
   currentDir,
   onSuccess,
+  vaultMode = false,
 }) => {
+  const [targets, setTargets] = useState<string[]>(selectedFiles)
   const [outputPath, setOutputPath] = useState('')
   const [compression, setCompression] = useState('balanced')
   const [password, setPassword] = useState('')
@@ -78,43 +61,88 @@ export const CompressModal: React.FC<CompressModalProps> = ({
   const [eccLevel, setEccLevel] = useState<'low' | 'high'>('low')
 
   const [splitPreset, setSplitPreset] = useState<string>('none')
+  const [respectGitignore, setRespectGitignore] = useState<boolean>(false)
+  const [pwStrength, setPwStrength] = useState<{ score: number; crack_time: string; warning?: string | null } | null>(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [msgType, setMsgType] = useState<'info' | 'success' | 'error'>('info')
   const [progress, setProgress] = useState(0)
+  const [statusStage, setStatusStage] = useState('')
 
   // Reset or initialize state whenever modal opens or targets change
   useEffect(() => {
     if (isOpen) {
+      setTargets(selectedFiles)
       setOutputPath(computeDefaultArchivePath(selectedFiles, currentDir, '.dzip'))
       setBusy(false)
       setMessage('')
       setProgress(0)
-      setUsePassword(false)
+      setStatusStage('')
+      setUsePassword(Boolean(vaultMode))
       setPassword('')
+      setPwStrength(null)
+      setRespectGitignore(false)
       setUseEcc(true) // Default ON for .dzip!
       setEccLevel('low')
     }
-  }, [isOpen, selectedFiles, currentDir])
+  }, [isOpen, selectedFiles, currentDir, vaultMode])
 
   useEffect(() => {
     if (!isOpen) return
-    const unlisten = listen<number>('compress_progress', (e) => {
-      setProgress(e.payload)
+    const unlisten = listen<any>('compress_progress', (e) => {
+      if (typeof e.payload === 'number') {
+        setProgress(e.payload)
+      } else if (e.payload && typeof e.payload === 'object') {
+        if (typeof e.payload.percent === 'number') {
+          setProgress(e.payload.percent)
+        }
+        if (typeof e.payload.stage === 'string') {
+          setStatusStage(e.payload.stage)
+        }
+      }
     })
     return () => { unlisten.then(fn => fn()) }
   }, [isOpen])
 
-  // Keyboard navigation: Enter to compress, Escape to close
+  const handleCancelOperation = async () => {
+    if (busy) {
+      try {
+        await invoke('cancel_compression')
+        showMsg('Cancelling compression...', 'info')
+        setStatusStage('Cancelling...')
+      } catch (e) {
+        console.warn('Cancel error:', e)
+      }
+    } else {
+      onClose()
+    }
+  }
+
+  const timerRef = useRef<number | null>(null)
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) {
+        window.clearTimeout(timerRef.current)
+      }
+    }
+  }, [])
+
+  // Keyboard navigation: Enter to compress, Escape to close or cancel
   useEffect(() => {
     if (!isOpen) return
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) {
+      const target = e.target as HTMLElement | null
+      const isPasswordInput = target instanceof HTMLInputElement && target.name === 'password'
+      const isOtherInteractive = Boolean(target && (
+        target.tagName === 'BUTTON' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT'
+      ))
+      if (e.key === 'Escape') {
         e.preventDefault()
-        onClose()
-      } else if (e.key === 'Enter' && !busy && !(e.target instanceof HTMLInputElement && e.target.type === 'text' && e.target.name === 'password')) {
-        // Prevent accidental submit when typing in special fields if needed, but allow Enter
-        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLButtonElement || e.target === document.body) {
+        handleCancelOperation()
+      } else if (e.key === 'Enter' && !busy && !isPasswordInput && !isOtherInteractive) {
+        if (target instanceof HTMLInputElement || target === document.body) {
           e.preventDefault()
           handleCompress()
         }
@@ -122,7 +150,19 @@ export const CompressModal: React.FC<CompressModalProps> = ({
     }
     window.addEventListener('keydown', handleKey)
     return () => window.removeEventListener('keydown', handleKey)
-  }, [isOpen, outputPath, compression, usePassword, password, useEcc, eccLevel, splitPreset, busy])
+  }, [isOpen, outputPath, compression, usePassword, password, useEcc, eccLevel, splitPreset, busy, targets, vaultMode, onClose])
+
+  useEffect(() => {
+    if (!usePassword || !password) {
+      setPwStrength(null)
+      return
+    }
+    let cancelled = false
+    invoke<{ score: number; crack_time: string; warning?: string | null }>('check_password_strength', { password })
+      .then((res) => { if (!cancelled) setPwStrength(res) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [password, usePassword])
 
   if (!isOpen) return null
 
@@ -139,17 +179,21 @@ export const CompressModal: React.FC<CompressModalProps> = ({
     }
   }
 
-  const currentFmt = outputPath.match(/\.(dzip|zip|7z|rar|tar\.gz|tar\.bz2|tar\.xz|tar|gz|bz2|xz)$/i)?.[0]?.toLowerCase() || '.dzip'
+  const currentFmt = outputPath.match(/\.(dzip|zip|7z|rar|tar\.gz|tar\.bz2|tar\.xz|tar\.br|tar\.zst|tar\.lz4|tar|gz|bz2|xz|br|zst|lz4)$/i)?.[0]?.toLowerCase() || '.dzip'
   const isDzip = currentFmt === '.dzip'
 
   const handleFormatChange = (fmt: string) => {
     let base = outputPath
-      .replace(/\.tar\.(gz|bz2|xz)$/i, '')
-      .replace(/\.(dzip|zip|7z|rar|tar|gz|bz2|xz)$/i, '')
+      .replace(/\.tar\.(gz|bz2|xz|br|zst|lz4)$/i, '')
+      .replace(/\.(dzip|zip|7z|rar|tar|gz|bz2|xz|br|zst|lz4)$/i, '')
     if (!base.trim()) {
-      base = computeDefaultArchivePath(selectedFiles, currentDir, '').replace(/\.(dzip|zip|7z|rar|tar|gz|bz2|xz)$/i, '')
+      base = computeDefaultArchivePath(targets, currentDir, '').replace(/\.(dzip|zip|7z|rar|tar|gz|bz2|xz|br|zst|lz4)$/i, '')
     }
     setOutputPath(base + fmt)
+    if (fmt !== '.dzip' && fmt !== '.zip') {
+      setUsePassword(false)
+      setPassword('')
+    }
   }
 
   const handleBrowseFolder = async () => {
@@ -165,11 +209,18 @@ export const CompressModal: React.FC<CompressModalProps> = ({
 
   const handleCompress = async () => {
     if (!outputPath.trim()) { showMsg('Specify an output file path', 'error'); return }
-    setBusy(true); setProgress(0); showMsg('Compressing files...')
-    const progressInterval = setInterval(() => setProgress(prev => Math.min(prev + 14, 94)), 180)
+    if (targets.length === 0) {
+      showMsg('Please select or choose at least one file or folder to compress.', 'error')
+      return
+    }
+    if (vaultMode && (!usePassword || !password.trim())) {
+      showMsg('Please specify a master password to seal your DodaZIP Vault.', 'error')
+      return
+    }
+    setBusy(true); setProgress(0); setStatusStage('Preparing compression engine...')
     try {
       await invoke('compress_files', {
-        inputs: selectedFiles,
+        inputs: targets,
         output: outputPath,
         options: {
           codec: compression === 'max' ? 'lzma2' : compression === 'fast' ? 'lz4' : 'zstd',
@@ -178,47 +229,55 @@ export const CompressModal: React.FC<CompressModalProps> = ({
           password: usePassword && password.trim() ? password : null,
           ecc_level: useEcc && isDzip ? eccLevel : null,
           split_size: getSplitBytes(),
+          respect_gitignore: respectGitignore,
         },
       })
       setProgress(100)
+      setStatusStage('Archive created successfully!')
       showMsg('Archive created successfully!', 'success')
-      setTimeout(() => {
+      timerRef.current = window.setTimeout(() => {
         if (onSuccess) onSuccess(outputPath)
         onClose()
-      }, 600)
+      }, 500)
     } catch (error) {
-      showMsg(`Compression failed: ${error}`, 'error')
+      const errStr = String(error)
+      if (errStr.toLowerCase().includes('cancel')) {
+        showMsg('Compression cancelled by user.', 'info')
+      } else {
+        showMsg(`Compression failed: ${error}`, 'error')
+      }
       setBusy(false)
-    } finally {
-      clearInterval(progressInterval)
     }
   }
 
   return (
-    <div className="modal-backdrop-acrylic" onClick={busy ? undefined : onClose}>
+    <div className="modal-backdrop-acrylic" onClick={handleCancelOperation}>
       <div className="modal-window-modern" onClick={e => e.stopPropagation()}>
         {/* Modal Window Header */}
         <div className="modal-win-header">
           <div className="modal-win-title">
             <div className="modal-win-icon-badge">
-              <IconDzip size={17} />
+              <img src="/icons/cg_header_logo.png" alt="DodaZIP" style={{ width: 24, height: 24, objectFit: 'contain' }} />
             </div>
             <div>
-              <span className="modal-win-title-text">Create Archive</span>
-              <span className="modal-win-subtitle">Pack files with modern compression & security</span>
+              <span className="modal-win-title-text">{vaultMode ? 'Create DodaZIP Vault' : 'Create Archive'}</span>
+              <span className="modal-win-subtitle">
+                {vaultMode
+                  ? 'Encrypted container with Zero-Knowledge metadata shield & Argon2id'
+                  : 'Pack files with modern compression & security'}
+              </span>
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {selectedFiles.length > 0 && (
+            {targets.length > 0 && (
               <span className="modal-win-count-chip">
-                {selectedFiles.length} item{selectedFiles.length !== 1 ? 's' : ''} selected
+                {targets.length} item{targets.length !== 1 ? 's' : ''} selected
               </span>
             )}
             <button
               type="button"
               className="modal-win-close-btn"
-              onClick={busy ? undefined : onClose}
-              disabled={busy}
+              onClick={handleCancelOperation}
               title="Close (Esc)"
             >
               ✕
@@ -228,6 +287,58 @@ export const CompressModal: React.FC<CompressModalProps> = ({
 
         {/* Modal Window Body */}
         <div className="modal-win-body">
+          {targets.length === 0 && (
+            <div style={{
+              margin: '0 0 16px 0',
+              padding: '10px 14px',
+              background: 'rgba(245, 158, 11, 0.1)',
+              border: '1px solid rgba(245, 158, 11, 0.3)',
+              borderRadius: '8px',
+              fontSize: '12px',
+              color: 'var(--text-primary)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12
+            }}>
+              <span>⚠️ No files selected yet. Pick a file or folder to compress:</span>
+              <button
+                type="button"
+                className="modern-btn-browse"
+                style={{ height: '28px', fontSize: '11px', padding: '0 10px', whiteSpace: 'nowrap' }}
+                onClick={async () => {
+                  const picked = await safePickArchiveOrFile(currentDir)
+                  if (picked) {
+                    setTargets([picked])
+                    setOutputPath(computeDefaultArchivePath([picked], currentDir, currentFmt))
+                  }
+                }}
+              >
+                <span>📁 Select File...</span>
+              </button>
+            </div>
+          )}
+          {vaultMode && (
+            <div style={{
+              margin: '0 0 16px 0',
+              padding: '10px 14px',
+              background: 'rgba(37, 99, 235, 0.12)',
+              border: '1px solid rgba(59, 130, 246, 0.35)',
+              borderRadius: '8px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '12px',
+              fontSize: '12px',
+              color: 'var(--text-primary)',
+              lineHeight: '1.45'
+            }}>
+              <span style={{ fontSize: '20px', flexShrink: 0 }}>🛡️</span>
+              <div>
+                <strong style={{ color: '#38bdf8' }}>DodaZIP Secure Vault Mode:</strong> Filenames, directory hierarchy, and file contents will be completely encrypted using <strong>Argon2id + XChaCha20-Poly1305</strong> with self-healing parity. Please set a Master Password below.
+              </div>
+            </div>
+          )}
+
           {/* 1. Destination & Filename Row */}
           <div className="modern-form-group">
             <div className="modern-group-label">
@@ -288,7 +399,7 @@ export const CompressModal: React.FC<CompressModalProps> = ({
             <div className="format-pitch-banner format-pitch-dzip">
               <div className="format-pitch-tag">NEXT-GEN VAULT</div>
               <div className="format-pitch-text">
-                <strong>30% tighter compression</strong> with <strong>autonomous self-healing</strong> that automatically repairs damaged files if your drive degrades, locked by <strong>AES-256 encryption</strong>.
+                <strong>30% tighter compression</strong> with <strong>autonomous self-healing</strong> that automatically repairs damaged files if your drive degrades, locked by <strong>XChaCha20-Poly1305 encryption</strong>.
               </div>
             </div>
           )}
@@ -307,6 +418,24 @@ export const CompressModal: React.FC<CompressModalProps> = ({
               <div className="format-pitch-tag">MAX ARCHIVE</div>
               <div className="format-pitch-text">
                 <strong>Extreme LZMA2 Ratio:</strong> Compresses large files and source code into the smallest possible file footprint.
+              </div>
+            </div>
+          )}
+
+          {(currentFmt === '.tar.br' || currentFmt === '.br') && (
+            <div className="format-pitch-banner format-pitch-zip">
+              <div className="format-pitch-tag">BROTLI STREAM</div>
+              <div className="format-pitch-text">
+                <strong>High-Density Brotli:</strong> Modern web-grade compression ideal for source trees, text, and assets.
+              </div>
+            </div>
+          )}
+
+          {(currentFmt === '.tar.zst' || currentFmt === '.zst') && (
+            <div className="format-pitch-banner format-pitch-zip">
+              <div className="format-pitch-tag">ZSTANDARD</div>
+              <div className="format-pitch-text">
+                <strong>Ultra-Fast Zstd:</strong> Multi-platform Linux/macOS standard combining high compression with blazing decompression speed.
               </div>
             </div>
           )}
@@ -355,6 +484,25 @@ export const CompressModal: React.FC<CompressModalProps> = ({
                   <option value="fat32">FAT32 Drive (4 GB parts)</option>
                 </select>
               </div>
+
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  marginTop: 12,
+                  fontSize: 12,
+                  color: 'var(--text-secondary)',
+                  cursor: 'pointer',
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={respectGitignore}
+                  onChange={e => setRespectGitignore(e.target.checked)}
+                />
+                <span>Respect <code>.gitignore</code> (skip build/temp files)</span>
+              </label>
             </div>
 
             {/* Right Box: Auto-Repair & Security */}
@@ -378,14 +526,16 @@ export const CompressModal: React.FC<CompressModalProps> = ({
                   </label>
                   <div className="protection-label-block">
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span className="protection-title">Auto-Repair Protection</span>
+                      <span className="protection-title">Auto-Repair Protection (Reed-Solomon Parity)</span>
                       {isDzip && useEcc && (
-                        <span className="protection-badge-active">ACTIVE</span>
+                        <span className="protection-badge-active">ACTIVE ({eccLevel === 'high' ? '+50%' : '+25%'})</span>
                       )}
                     </div>
                     <span className="protection-desc">
                       {isDzip
-                        ? 'Recovers damaged files if your USB drive or disk suffers bad sectors or bit-rot.'
+                        ? useEcc
+                          ? `Self-healing error correction shards allow full file recovery if corrupted on disk (+${eccLevel === 'high' ? '50%' : '25%'} parity size).`
+                          : 'Disabled: pure compression with zero parity overhead (smallest archive size).'
                         : 'Self-healing is exclusive to .dzip format (standard ZIP does not support recovery).'}
                     </span>
                   </div>
@@ -397,27 +547,30 @@ export const CompressModal: React.FC<CompressModalProps> = ({
                       type="button"
                       className={`ecc-pill-btn ${eccLevel === 'low' ? 'active' : ''}`}
                       onClick={() => setEccLevel('low')}
+                      title="Standard Shield adds 25% Reed-Solomon parity records (e.g. 254 MB -> ~318 MB)"
                     >
-                      ✓ Standard Shield (Recommended)
+                      ✓ Standard Shield (+25% Parity)
                     </button>
                     <button
                       type="button"
                       className={`ecc-pill-btn ${eccLevel === 'high' ? 'active' : ''}`}
                       onClick={() => setEccLevel('high')}
+                      title="Maximum Armor adds 50% Reed-Solomon parity records for mission-critical archiving (e.g. 254 MB -> ~381 MB)"
                     >
-                      Maximum Armor (Long-Term Storage)
+                      Maximum Armor (+50% Parity)
                     </button>
                   </div>
                 )}
               </div>
 
               {/* Password Protection */}
-              <div className="protection-row" style={{ marginTop: 10 }}>
+              <div className="protection-row" style={{ marginTop: 10, opacity: (isDzip || currentFmt === '.zip') ? 1 : 0.6 }}>
                 <div className="protection-row-header">
                   <label className="modern-toggle">
                     <input
                       type="checkbox"
-                      checked={usePassword}
+                      disabled={!isDzip && currentFmt !== '.zip'}
+                      checked={(isDzip || currentFmt === '.zip') && usePassword}
                       onChange={e => {
                         setUsePassword(e.target.checked)
                         if (!e.target.checked) setPassword('')
@@ -427,56 +580,122 @@ export const CompressModal: React.FC<CompressModalProps> = ({
                   </label>
                   <div className="protection-label-block">
                     <span className="protection-title">Password Encryption</span>
-                    <span className="protection-desc">Lock archive with AES-256-GCM encryption</span>
+                    <span className="protection-desc">
+                      {isDzip
+                        ? 'Shield files & metadata with Argon2id + XChaCha20-Poly1305'
+                        : currentFmt === '.zip'
+                        ? 'Standard AES-256 ZIP encryption'
+                        : 'Password protection is supported for .dzip and .zip archives'}
+                    </span>
                   </div>
                 </div>
 
-                {usePassword && (
-                  <div className="password-input-group">
-                    <input
-                      type={showPassword ? 'text' : 'password'}
-                      value={password}
-                      name="password"
-                      onChange={e => setPassword(e.target.value)}
-                      placeholder="Enter strong password..."
-                      className="modern-text-input"
-                      autoFocus
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="modern-btn-pill"
-                    >
-                      {showPassword ? 'Hide' : 'Show'}
-                    </button>
-                  </div>
+                {(isDzip || currentFmt === '.zip') && usePassword && (
+                  <>
+                    <div className="password-input-group">
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        value={password}
+                        name="password"
+                        onChange={e => setPassword(e.target.value)}
+                        placeholder={vaultMode ? 'Set a strong vault master password...' : 'Enter strong password...'}
+                        className="modern-text-input"
+                        autoFocus
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="modern-btn-pill"
+                      >
+                        {showPassword ? 'Hide' : 'Show'}
+                      </button>
+                    </div>
+                    {pwStrength && (
+                      <div style={{ marginTop: 6, fontSize: 11 }}>
+                        <div style={{ display: 'flex', gap: 4, marginBottom: 4 }}>
+                          {[0, 1, 2, 3].map((idx) => {
+                            const colors = ['#ef4444', '#f97316', '#eab308', '#22c55e']
+                            const active = pwStrength.score > idx
+                            return (
+                              <div
+                                key={idx}
+                                style={{
+                                  flex: 1,
+                                  height: 4,
+                                  borderRadius: 2,
+                                  background: active ? colors[Math.min(pwStrength.score - 1, 3)] : 'rgba(148,163,184,0.25)',
+                                }}
+                              />
+                            )
+                          })}
+                        </div>
+                        <span style={{ color: 'var(--text-muted)' }}>
+                          Strength: <strong>{['Very Weak', 'Weak', 'Fair', 'Strong', 'Very Strong'][pwStrength.score]}</strong> (crack time: {pwStrength.crack_time})
+                        </span>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             </div>
           </div>
 
-          {/* Progress / Status Messages */}
-          {busy && <ProgressBar progress={progress} label="Building archive package..." />}
+          {/* Status Messages */}
           {message && <Message text={message} type={msgType} />}
         </div>
+
+        {/* Pinned Active Progress Banner (Always visible above footer when compressing) */}
+        {busy && (
+          <div style={{
+            padding: '12px 20px',
+            background: 'var(--bg-header, #f1f5f9)',
+            borderTop: '1px solid var(--border-light, #e2e8f0)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
+              <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                {statusStage || 'Compressing archive package...'}
+              </span>
+              <span style={{ fontWeight: 700, color: 'var(--accent, #2563eb)' }}>
+                {Math.round(progress)}%
+              </span>
+            </div>
+            <div className="progress-bar" style={{ height: 8, borderRadius: 4, background: 'var(--border-light, #e2e8f0)', overflow: 'hidden' }}>
+              <div
+                className="progress-bar-fill"
+                style={{
+                  width: `${Math.min(100, Math.max(0, progress))}%`,
+                  height: '100%',
+                  background: 'linear-gradient(90deg, #2563eb, #38bdf8)',
+                  transition: 'width 0.25s ease',
+                }}
+              />
+            </div>
+          </div>
+        )}
 
         {/* Modal Window Footer */}
         <div className="modal-win-footer">
           <div className="modal-win-footer-note">
-            {selectedFiles.length > 0 ? (
-              <span>Ready to compress <strong>{selectedFiles.length}</strong> file{selectedFiles.length !== 1 ? 's' : ''} into <strong>{currentFmt}</strong></span>
+            {busy ? (
+              <span style={{ color: 'var(--text-secondary)', fontSize: 11.5 }}>{statusStage || 'Working...'}</span>
+            ) : vaultMode ? (
+              <span>Sealing <strong>{targets.length || 0}</strong> file{targets.length !== 1 ? 's' : ''} inside <strong>DodaZIP Secure Vault</strong></span>
+            ) : targets.length > 0 ? (
+              <span>Ready to compress <strong>{targets.length}</strong> file{targets.length !== 1 ? 's' : ''} into <strong>{currentFmt}</strong></span>
             ) : (
-              <span>New empty archive container</span>
+              <span>Select files to compress above</span>
             )}
           </div>
           <div className="modal-win-footer-actions">
             <button
               type="button"
               className="modal-btn-cancel"
-              onClick={busy ? undefined : onClose}
-              disabled={busy}
+              onClick={handleCancelOperation}
             >
-              Cancel <span className="modal-key-hint">Esc</span>
+              {busy ? 'Cancel Operation' : <>Cancel <span className="modal-key-hint">Esc</span></>}
             </button>
             <button
               type="button"
@@ -484,8 +703,8 @@ export const CompressModal: React.FC<CompressModalProps> = ({
               onClick={handleCompress}
               disabled={busy}
             >
-              <span>{busy ? 'Compressing...' : 'Create Archive'}</span>
-              <span className="modal-key-hint">↵ Enter</span>
+              <span>{busy ? 'Compressing...' : (vaultMode ? 'Create Secure Vault' : 'Create Archive')}</span>
+              {!busy && <span className="modal-key-hint">↵ Enter</span>}
             </button>
           </div>
         </div>

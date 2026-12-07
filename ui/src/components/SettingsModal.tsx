@@ -1,6 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { useState, useEffect, useMemo, useRef } from 'react'
 import {
-  IconSettings,
   IconGlobe,
   IconCheck,
   IconLoader,
@@ -30,13 +29,43 @@ const FORMAT_SPECS: { ext: string; label: string; desc: string }[] = [
   { ext: '7z', label: '.7z', desc: '7-Zip Archive' },
   { ext: 'rar', label: '.rar', desc: 'RAR Archive' },
   { ext: 'tar', label: '.tar', desc: 'TAR Archive / Tarball' },
-  { ext: 'iso', label: '.iso', desc: 'ISO 9660 Disc Image' },
-  { ext: 'cab', label: '.cab', desc: 'Windows Cabinet' },
-  { ext: 'deb', label: '.deb', desc: 'Debian Linux Package' },
-  { ext: 'dmg', label: '.dmg', desc: 'Apple Disk Image' },
+  { ext: 'tgz', label: '.tgz', desc: 'GZip Tarball' },
+  { ext: 'tbz2', label: '.tbz2', desc: 'BZip2 Tarball' },
+  { ext: 'tbz', label: '.tbz', desc: 'BZip2 Tarball (Short)' },
+  { ext: 'txz', label: '.txz', desc: 'XZ Tarball' },
+  { ext: 'tbr', label: '.tbr', desc: 'Brotli Tarball' },
+  { ext: 'tzst', label: '.tzst', desc: 'Zstandard Tarball' },
   { ext: 'gz', label: '.gz', desc: 'GZIP Compressed File' },
   { ext: 'bz2', label: '.bz2', desc: 'BZIP2 Compressed File' },
   { ext: 'xz', label: '.xz', desc: 'XZ Compressed File' },
+  { ext: 'lzma', label: '.lzma', desc: 'Raw LZMA Stream' },
+  { ext: 'br', label: '.br', desc: 'Brotli Compressed File' },
+  { ext: 'zst', label: '.zst', desc: 'Zstandard Compressed File' },
+  { ext: 'lz4', label: '.lz4', desc: 'LZ4 Compressed Frame' },
+  { ext: 'iso', label: '.iso', desc: 'ISO 9660 Disc Image' },
+  { ext: 'cab', label: '.cab', desc: 'Windows Cabinet' },
+  { ext: 'deb', label: '.deb', desc: 'Debian Linux Package' },
+  { ext: 'rpm', label: '.rpm', desc: 'Red Hat / Fedora Package' },
+  { ext: 'ar', label: '.ar', desc: 'Unix Archive' },
+  { ext: 'dmg', label: '.dmg', desc: 'Apple Disk Image' },
+  { ext: 'squashfs', label: '.squashfs', desc: 'SquashFS Linux Image' },
+  { ext: 'sqfs', label: '.sqfs', desc: 'SquashFS Compressed Image' },
+  { ext: 'snap', label: '.snap', desc: 'Ubuntu Snap SquashFS' },
+  { ext: 'cpio', label: '.cpio', desc: 'CPIO Unix Archive' },
+  { ext: 'lzh', label: '.lzh', desc: 'LZH Compressed Archive' },
+  { ext: 'lha', label: '.lha', desc: 'LHA Compressed Archive' },
+  { ext: 'msi', label: '.msi', desc: 'Windows Installer (Inspect)' },
+  { ext: '001', label: '.001', desc: 'Split Archive Volume 1' },
+  { ext: 'z01', label: '.z01', desc: 'Split ZIP Volume 1' },
+  { ext: 'jar', label: '.jar', desc: 'Java Archive (JAR)' },
+  { ext: 'apk', label: '.apk', desc: 'Android Package (APK)' },
+  { ext: 'epub', label: '.epub', desc: 'EPUB eBook Container' },
+  { ext: 'xpi', label: '.xpi', desc: 'Firefox Extension' },
+  { ext: 'whl', label: '.whl', desc: 'Python Wheel Package' },
+  { ext: 'nupkg', label: '.nupkg', desc: 'NuGet Package' },
+  { ext: 'cbz', label: '.cbz', desc: 'Comic Book ZIP' },
+  { ext: 'cbr', label: '.cbr', desc: 'Comic Book RAR' },
+  { ext: 'vsix', label: '.vsix', desc: 'VS Code Extension' },
 ]
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, onThemeChange }) => {
@@ -56,17 +85,57 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
     '7z': false,
     rar: false,
     tar: false,
-    iso: false,
-    cab: false,
-    deb: false,
-    dmg: false,
+    tgz: false,
+    tbz2: false,
+    tbz: false,
+    txz: false,
+    tbr: false,
+    tzst: false,
     gz: false,
     bz2: false,
     xz: false,
+    lzma: false,
+    br: false,
+    zst: false,
+    lz4: false,
+    iso: false,
+    cab: false,
+    deb: false,
+    rpm: false,
+    ar: false,
+    dmg: false,
+    squashfs: false,
+    sqfs: false,
+    snap: false,
+    cpio: false,
+    lzh: false,
+    lha: false,
+    msi: false,
+    '001': false,
+    z01: false,
+    jar: false,
+    apk: false,
+    epub: false,
+    xpi: false,
+    whl: false,
+    nupkg: false,
+    cbz: false,
+    cbr: false,
+    vsix: false,
   })
   const [loadingAssoc, setLoadingAssoc] = useState<boolean>(false)
   const [savingAssoc, setSavingAssoc] = useState<boolean>(false)
   const [assocSuccessMsg, setAssocSuccessMsg] = useState<string | null>(null)
+  const [assocErrorMsg, setAssocErrorMsg] = useState<string | null>(null)
+  const assocTimeoutRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (assocTimeoutRef.current) {
+        window.clearTimeout(assocTimeoutRef.current)
+      }
+    }
+  }, [])
 
   // Update check states
   const [checking, setChecking] = useState<boolean>(false)
@@ -147,12 +216,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
   const handleApplyAssociations = async () => {
     setSavingAssoc(true)
     setAssocSuccessMsg(null)
+    setAssocErrorMsg(null)
+    if (assocTimeoutRef.current) {
+      window.clearTimeout(assocTimeoutRef.current)
+    }
     try {
       await safeInvoke('set_file_associations', { associations })
       setAssocSuccessMsg(t('settings.associationsApplied', 'File associations applied successfully!'))
-      setTimeout(() => setAssocSuccessMsg(null), 4000)
+      assocTimeoutRef.current = window.setTimeout(() => setAssocSuccessMsg(null), 4000)
     } catch (err: any) {
       console.error('Failed to apply associations:', err)
+      setAssocErrorMsg(String(err?.message || err))
+      assocTimeoutRef.current = window.setTimeout(() => setAssocErrorMsg(null), 6000)
     } finally {
       setSavingAssoc(false)
     }
@@ -208,35 +283,49 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
           maxWidth: 820,
           height: 560,
           maxHeight: '90vh',
-          background: 'var(--bg-surface)',
-          border: '1px solid var(--border)',
-          borderRadius: 12,
-          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.35)',
+          background: '#FFFFFF',
+          border: '1px solid #C8DDF4',
+          borderRadius: 14,
+          boxShadow: '0 25px 60px rgba(9, 43, 99, 0.22)',
           overflow: 'hidden',
           display: 'flex',
           flexDirection: 'column',
-          color: 'var(--text-primary)',
+          color: '#17243A',
         }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div
           style={{
-            padding: '14px 20px',
-            background: 'var(--bg-stripe)',
-            borderBottom: '1px solid var(--border-light)',
+            padding: '13px 20px',
+            background: 'linear-gradient(180deg, #F8FAFD 0%, #EEF4FB 100%)',
+            borderBottom: '1px solid #DCE5F2',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <IconSettings size={20} />
+            <div
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 8,
+                background: '#EDF5FD',
+                border: '1px solid #C8DDF4',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                boxShadow: '0 1px 3px rgba(7, 86, 201, 0.08)',
+              }}
+            >
+              <img src="/icons/ribbon/settings.png" alt="Settings" style={{ width: 22, height: 22, objectFit: 'contain' }} />
+            </div>
             <div>
-              <div style={{ fontWeight: 700, fontSize: 15, color: 'var(--text-primary)' }}>
+              <div style={{ fontWeight: 700, fontSize: 16, color: '#092B63' }}>
                 {t('settings.title', 'Settings')}
               </div>
-              <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+              <div style={{ fontSize: 11.5, color: '#64748B', marginTop: 1 }}>
                 {t('settings.subtitle', 'Preferences, Updates & Associations')}
               </div>
             </div>
@@ -250,7 +339,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
               background: 'transparent',
               border: 'none',
               cursor: 'pointer',
-              color: 'var(--text-secondary)',
+              color: '#64748B',
             }}
             title="Close (Esc)"
           >
@@ -264,8 +353,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
           <div
             style={{
               width: 220,
-              background: 'var(--bg-stripe)',
-              borderRight: '1px solid var(--border-light)',
+              background: 'linear-gradient(180deg, #F4F8FD 0%, #EBF2FA 100%)',
+              borderRight: '1px solid #C8DDF4',
               display: 'flex',
               flexDirection: 'column',
               padding: '14px 10px',
@@ -283,12 +372,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                 padding: '10px 12px',
                 borderRadius: 8,
                 border: 'none',
-                background: activeTab === 'associations' ? 'var(--accent, #3b82f6)' : 'transparent',
-                color: activeTab === 'associations' ? '#ffffff' : 'var(--text-primary)',
+                background: activeTab === 'associations' ? '#0756C9' : 'transparent',
+                color: activeTab === 'associations' ? '#ffffff' : '#17243A',
                 fontWeight: activeTab === 'associations' ? 600 : 500,
                 fontSize: 13,
                 cursor: 'pointer',
                 textAlign: 'left',
+                boxShadow: activeTab === 'associations' ? '0 2px 6px rgba(7, 86, 201, 0.25)' : 'none',
                 transition: 'all 0.12s ease',
               }}
             >
@@ -301,8 +391,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                   fontSize: 10,
                   padding: '2px 6px',
                   borderRadius: 10,
-                  background: activeTab === 'associations' ? 'rgba(255, 255, 255, 0.25)' : 'var(--bg-card)',
-                  color: activeTab === 'associations' ? '#ffffff' : 'var(--text-secondary)',
+                  background: activeTab === 'associations' ? 'rgba(255, 255, 255, 0.25)' : '#EDF5FD',
+                  color: activeTab === 'associations' ? '#ffffff' : '#0756C9',
+                  border: activeTab === 'associations' ? 'none' : '1px solid #C8DDF4',
                   fontWeight: 600,
                 }}
               >
@@ -320,12 +411,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                 padding: '10px 12px',
                 borderRadius: 8,
                 border: 'none',
-                background: activeTab === 'language' ? 'var(--accent, #3b82f6)' : 'transparent',
-                color: activeTab === 'language' ? '#ffffff' : 'var(--text-primary)',
+                background: activeTab === 'language' ? '#0756C9' : 'transparent',
+                color: activeTab === 'language' ? '#ffffff' : '#17243A',
                 fontWeight: activeTab === 'language' ? 600 : 500,
                 fontSize: 13,
                 cursor: 'pointer',
                 textAlign: 'left',
+                boxShadow: activeTab === 'language' ? '0 2px 6px rgba(7, 86, 201, 0.25)' : 'none',
                 transition: 'all 0.12s ease',
               }}
             >
@@ -338,8 +430,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                   fontSize: 10,
                   padding: '2px 6px',
                   borderRadius: 10,
-                  background: activeTab === 'language' ? 'rgba(255, 255, 255, 0.25)' : 'var(--bg-card)',
-                  color: activeTab === 'language' ? '#ffffff' : 'var(--text-secondary)',
+                  background: activeTab === 'language' ? 'rgba(255, 255, 255, 0.25)' : '#EDF5FD',
+                  color: activeTab === 'language' ? '#ffffff' : '#0756C9',
+                  border: activeTab === 'language' ? 'none' : '1px solid #C8DDF4',
                   fontWeight: 600,
                 }}
               >
@@ -357,12 +450,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                 padding: '10px 12px',
                 borderRadius: 8,
                 border: 'none',
-                background: activeTab === 'updates' ? 'var(--accent, #3b82f6)' : 'transparent',
-                color: activeTab === 'updates' ? '#ffffff' : 'var(--text-primary)',
+                background: activeTab === 'updates' ? '#0756C9' : 'transparent',
+                color: activeTab === 'updates' ? '#ffffff' : '#17243A',
                 fontWeight: activeTab === 'updates' ? 600 : 500,
                 fontSize: 13,
                 cursor: 'pointer',
                 textAlign: 'left',
+                boxShadow: activeTab === 'updates' ? '0 2px 6px rgba(7, 86, 201, 0.25)' : 'none',
                 transition: 'all 0.12s ease',
               }}
             >
@@ -375,8 +469,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                   fontSize: 10,
                   padding: '2px 6px',
                   borderRadius: 10,
-                  background: activeTab === 'updates' ? 'rgba(255, 255, 255, 0.25)' : 'var(--bg-card)',
-                  color: activeTab === 'updates' ? '#ffffff' : 'var(--text-secondary)',
+                  background: activeTab === 'updates' ? 'rgba(255, 255, 255, 0.25)' : '#EDF5FD',
+                  color: activeTab === 'updates' ? '#ffffff' : '#0756C9',
+                  border: activeTab === 'updates' ? 'none' : '1px solid #C8DDF4',
                   fontWeight: 600,
                 }}
               >
@@ -394,12 +489,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                 padding: '10px 12px',
                 borderRadius: 8,
                 border: 'none',
-                background: activeTab === 'appearance' ? 'var(--accent, #3b82f6)' : 'transparent',
-                color: activeTab === 'appearance' ? '#ffffff' : 'var(--text-primary)',
+                background: activeTab === 'appearance' ? '#0756C9' : 'transparent',
+                color: activeTab === 'appearance' ? '#ffffff' : '#17243A',
                 fontWeight: activeTab === 'appearance' ? 600 : 500,
                 fontSize: 13,
                 cursor: 'pointer',
                 textAlign: 'left',
+                boxShadow: activeTab === 'appearance' ? '0 2px 6px rgba(7, 86, 201, 0.25)' : 'none',
                 transition: 'all 0.12s ease',
               }}
             >
@@ -471,7 +567,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
 
                 {loadingAssoc ? (
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 30, fontSize: 13, color: 'var(--text-secondary)' }}>
-                    <IconLoader size={16} /> Loading Windows Registry associations...
+                    <IconLoader size={16} /> Loading system file associations...
                   </div>
                 ) : (
                   <div
@@ -494,11 +590,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                             padding: '8px 12px',
                             borderRadius: 8,
                             border: isChecked
-                              ? '1.5px solid var(--accent, #3b82f6)'
-                              : '1px solid var(--border-light)',
+                              ? '1.5px solid #0756C9'
+                              : '1px solid #DCE5F2',
                             background: isChecked
-                              ? 'rgba(59, 130, 246, 0.08)'
-                              : 'var(--bg-card)',
+                              ? '#F0F6FD'
+                              : '#FFFFFF',
+                            boxShadow: isChecked ? '0 2px 6px rgba(7, 86, 201, 0.08)' : 'none',
                             cursor: 'pointer',
                             userSelect: 'none',
                             transition: 'all 0.12s ease',
@@ -508,13 +605,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                             type="checkbox"
                             checked={isChecked}
                             onChange={() => handleToggleAssociation(item.ext)}
-                            style={{ cursor: 'pointer', width: 15, height: 15 }}
+                            style={{ cursor: 'pointer', width: 15, height: 15, accentColor: '#0756C9' }}
                           />
                           <div style={{ overflow: 'hidden' }}>
-                            <div style={{ fontWeight: 600, fontSize: 13, color: isChecked ? 'var(--accent, #3b82f6)' : 'var(--text-primary)' }}>
+                            <div style={{ fontWeight: 600, fontSize: 13, color: isChecked ? '#0756C9' : '#17243A' }}>
                               {item.label}
                             </div>
-                            <div style={{ fontSize: 10, color: 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            <div style={{ fontSize: 10, color: '#64748B', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                               {item.desc}
                             </div>
                           </div>
@@ -533,7 +630,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                     style={{
                       padding: '8px 20px',
                       borderRadius: 6,
-                      background: 'var(--accent, #3b82f6)',
+                      background: 'linear-gradient(180deg, #168BFF 0%, #0756C9 100%)',
                       color: '#ffffff',
                       border: 'none',
                       fontWeight: 600,
@@ -542,6 +639,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                       display: 'flex',
                       alignItems: 'center',
                       gap: 8,
+                      boxShadow: '0 2px 8px rgba(7, 86, 201, 0.3)',
                     }}
                   >
                     {savingAssoc && <IconLoader size={14} />}
@@ -551,6 +649,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                   {assocSuccessMsg && (
                     <span style={{ fontSize: 12, color: '#16a34a', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
                       <IconCheck size={16} /> {assocSuccessMsg}
+                    </span>
+                  )}
+                  {assocErrorMsg && (
+                    <span style={{ fontSize: 12, color: '#dc2626', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
+                      ⚠️ {assocErrorMsg}
                     </span>
                   )}
                 </div>
@@ -568,7 +671,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                   }}
                 >
                   <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>ℹ️ How it works: </span>
-                  Checked formats are registered in the Windows Registry to automatically open in DodaZip when double-clicked. Unchecking a format relinquishes it so other software (or Windows default) handles it.
+                  Checked formats are registered with your operating system (Windows Registry, macOS Launch Services, or Linux desktop MIME associations) to automatically open in DodaZip when double-clicked. Unchecking a format restores your system default or previous handler.
                 </div>
               </div>
             )}
@@ -742,7 +845,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                         DodaZip v{CURRENT_VERSION}
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 2 }}>
-                        Architecture: Windows x64 (Tauri 2 + High-Performance Rust Engine)
+                        Architecture: Multi-Platform (Windows, Linux, macOS | Tauri 2 + Rust Core)
                       </div>
                     </div>
                     <span
@@ -1044,8 +1147,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
         <div
           style={{
             padding: '12px 20px',
-            background: 'var(--bg-stripe)',
-            borderTop: '1px solid var(--border-light)',
+            background: 'linear-gradient(180deg, #F8FAFD 0%, #EEF4FB 100%)',
+            borderTop: '1px solid #DCE5F2',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -1056,16 +1159,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
             style={{
               background: 'transparent',
               border: 'none',
-              color: 'var(--text-secondary)',
+              color: '#0756C9',
               cursor: 'pointer',
-              fontSize: 11,
+              fontSize: 12,
               display: 'flex',
               alignItems: 'center',
-              gap: 4,
-              fontWeight: 500,
+              gap: 5,
+              fontWeight: 600,
             }}
-            onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--accent, #3b82f6)' }}
-            onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--text-secondary)' }}
+            onMouseEnter={(e) => { e.currentTarget.style.textDecoration = 'underline' }}
+            onMouseLeave={(e) => { e.currentTarget.style.textDecoration = 'none' }}
           >
             <span>🌐 DodaTech.com</span>
           </button>
@@ -1073,14 +1176,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
           <button
             onClick={onClose}
             style={{
-              padding: '6px 22px',
+              padding: '7px 24px',
               borderRadius: 6,
-              background: 'var(--accent, #3b82f6)',
-              color: '#fff',
+              background: 'linear-gradient(180deg, #168BFF 0%, #0756C9 100%)',
+              color: '#ffffff',
               border: 'none',
               fontWeight: 600,
               fontSize: 13,
               cursor: 'pointer',
+              boxShadow: '0 2px 8px rgba(7, 86, 201, 0.3)',
             }}
           >
             {t('settings.save', 'Done')}

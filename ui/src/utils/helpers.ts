@@ -1,10 +1,11 @@
 import { FileInfo, ArchiveEntry } from '../types'
 
-export const formatSize = (bytes: number): string => {
+export const formatSize = (bytes: number | null | undefined): string => {
+  if (bytes === null || bytes === undefined || !Number.isFinite(bytes) || bytes < 0) return '—'
   if (bytes === 0) return '0 B'
   const k = 1024
   const sizes = ['B', 'KB', 'MB', 'GB', 'TB']
-  const i = Math.floor(Math.log(bytes) / Math.log(k))
+  const i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), sizes.length - 1)
   return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i]
 }
 
@@ -13,21 +14,24 @@ export const getFileExtension = (name: string): string => {
   if (lower.endsWith('.tar.gz') || lower.endsWith('.tgz')) return '.tar.gz'
   if (lower.endsWith('.tar.bz2') || lower.endsWith('.tbz2')) return '.tar.bz2'
   if (lower.endsWith('.tar.xz') || lower.endsWith('.txz')) return '.tar.xz'
+  if (lower.endsWith('.tar.br') || lower.endsWith('.tbr')) return '.tar.br'
+  if (lower.endsWith('.tar.zst') || lower.endsWith('.tzst')) return '.tar.zst'
+  if (lower.endsWith('.tar.lz4')) return '.tar.lz4'
   const match = lower.match(/\.[a-z0-9]+$/)
   return match ? match[0] : ''
 }
 
 export const isArchiveFile = (name: string): boolean =>
-  /\.(dzip|zip|7z|rar|tar\.gz|tar\.bz2|tar\.xz|tar|gz|bz2|xz|tgz|tbz2|txz)$/i.test(name)
+  /\.(dzip|zip|7z|rar|tar\.gz|tar\.bz2|tar\.xz|tar\.br|tar\.zst|tar\.lz4|tar|gz|gzip|bz2|bzip2|xz|lzma|br|zst|lz4|tgz|tbz2|tbz|txz|tbr|tzst|cab|deb|rpm|ar|iso|dmg|squashfs|sqfs|snap|cpio|lzh|lha|msi|001|z01|jar|war|ear|apk|aab|ipa|xpi|crx|whl|nupkg|epub|cbz|cbr|cb7|cbt|vsix)$/i.test(name)
 
 export const isRiskyFile = (name: string): boolean => {
   const lower = name.toLowerCase()
   // Check for known executable/script extensions
-  if (/\.(exe|bat|cmd|scr|vbs|ps1|msi|iso|vbe|wsf|hta|cpl)$/i.test(lower)) {
+  if (/\.(exe|bat|cmd|scr|vbs|ps1|msi|iso|vbe|wsf|hta|cpl|reg|lnk|js|jse|inf|pif|com|jar|msc)$/i.test(lower)) {
     return true
   }
   // Check for deceptive double extensions (e.g. document.pdf.exe)
-  if (/\.(pdf|doc|docx|xls|xlsx|jpg|jpeg|png|txt)\.(exe|bat|cmd|scr|vbs|ps1|msi|iso)$/i.test(lower)) {
+  if (/\.(pdf|doc|docx|xls|xlsx|jpg|jpeg|png|txt)\.(exe|bat|cmd|scr|vbs|ps1|msi|iso|vbe|wsf|hta|cpl|reg|lnk|js|jse|inf|pif|com|jar|msc)$/i.test(lower)) {
     return true
   }
   return false
@@ -41,14 +45,20 @@ export const ARCHIVE_TYPES = [
   { ext: 'tar.gz', label: 'GZip Tarball' },
   { ext: 'tar.bz2', label: 'BZip2 Tarball' },
   { ext: 'tar.xz', label: 'XZ Tarball' },
+  { ext: 'tar.br', label: 'Brotli Tarball' },
+  { ext: 'tar.zst', label: 'Zstandard Tarball' },
+  { ext: 'tar.lz4', label: 'LZ4 Tarball' },
   { ext: 'tar', label: 'Tarball' },
   { ext: 'gz', label: 'GZip Compressed' },
   { ext: 'bz2', label: 'BZip2 Compressed' },
   { ext: 'xz', label: 'XZ Compressed' },
+  { ext: 'br', label: 'Brotli Compressed' },
+  { ext: 'zst', label: 'Zstandard Compressed' },
+  { ext: 'lz4', label: 'LZ4 Compressed' },
 ]
 
 export const formatDate = (epochSeconds?: number | null): string => {
-  if (!epochSeconds) return '—'
+  if (epochSeconds === null || epochSeconds === undefined || Number.isNaN(epochSeconds)) return '—'
   const d = new Date(epochSeconds * 1000)
   const pad = (n: number) => n.toString().padStart(2, '0')
   const yyyy = d.getFullYear()
@@ -71,6 +81,17 @@ export const getFileType = (name: string, isDir: boolean): string => {
     case 'tar.gz': case 'tgz': case 'gz': return 'GZIP Compressed'
     case 'tar.bz2': case 'tbz2': case 'bz2': return 'BZIP2 Compressed'
     case 'tar.xz': case 'txz': case 'xz': return 'XZ Compressed'
+    case 'tar.br': case 'tbr': case 'br': return 'Brotli Compressed'
+    case 'tar.zst': case 'tzst': case 'zst': return 'Zstandard Compressed'
+    case 'tar.lz4': case 'lz4': return 'LZ4 Compressed'
+    case 'cpio': return 'CPIO Archive'
+    case 'jar': case 'war': case 'ear': return 'Java Archive'
+    case 'apk': case 'aab': return 'Android Package'
+    case 'epub': return 'EPUB eBook'
+    case 'cbz': case 'cbr': case 'cb7': case 'cbt': return 'Comic Book Archive'
+    case 'xpi': case 'crx': case 'vsix': return 'Extension Package'
+    case 'whl': return 'Python Wheel'
+    case 'nupkg': return 'NuGet Package'
     case 'iso': return 'Disc Image (ISO)'
     case 'dmg': return 'Apple Disk Image'
     case 'cab': return 'Windows Cabinet'
@@ -125,7 +146,7 @@ export const sortByTypeAndName = (files: FileInfo[]): FileInfo[] =>
 export function getArchiveDirectoryItems(entries: ArchiveEntry[], innerPath: string): FileInfo[] {
   const normInner = innerPath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
   const prefix = normInner ? normInner + '/' : ''
-  const dirMap = new Map<string, { size: number; count: number }>()
+  const dirMap = new Map<string, { size: number; count: number; modified: number | null }>()
   const fileList: FileInfo[] = []
 
   for (const entry of entries) {
@@ -147,16 +168,19 @@ export function getArchiveDirectoryItems(entries: ArchiveEntry[], innerPath: str
         size: entry.size,
         is_dir: false,
         is_file: true,
-        modified: null,
+        modified: (entry as any).modified || null,
         file_type: getFileType(parts[0], false),
         attributes: 'A',
       })
     } else {
       const folderName = parts[0]
       const folderPath = prefix ? `${prefix}${folderName}` : folderName
-      const existing = dirMap.get(folderPath) || { size: 0, count: 0 }
+      const existing = dirMap.get(folderPath) || { size: 0, count: 0, modified: (entry as any).modified || null }
       existing.size += entry.size
       existing.count += 1
+      if ((entry as any).modified && (!existing.modified || (entry as any).modified > existing.modified)) {
+        existing.modified = (entry as any).modified
+      }
       dirMap.set(folderPath, existing)
     }
   }
@@ -169,7 +193,7 @@ export function getArchiveDirectoryItems(entries: ArchiveEntry[], innerPath: str
       size: data.size,
       is_dir: true,
       is_file: false,
-      modified: null,
+      modified: (data as any).modified || null,
       file_type: 'File folder',
       attributes: 'D',
     }
@@ -283,11 +307,10 @@ export const getPathSegments = (p: string): { label: string; path: string }[] =>
 
 export const joinPath = (dir: string, file: string): string => {
   if (!dir) return file
-  const sep = dir.includes('\\') ? '\\' : '/'
+  const isWindows = /^[a-zA-Z]:/.test(dir) || dir.includes('\\')
+  const sep = isWindows ? '\\' : '/'
   const cleanDir = dir.replace(/[/\\]+$/, '')
   const cleanFile = file.replace(/^[/\\]+/, '')
-  if (/^[a-zA-Z]:$/.test(cleanDir)) {
-    return `${cleanDir}${sep}${cleanFile}`
-  }
-  return `${cleanDir}${sep}${cleanFile}`
+  const joined = `${cleanDir}${sep}${cleanFile}`
+  return isWindows ? joined.replace(/\//g, '\\') : joined
 }

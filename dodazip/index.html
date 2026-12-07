@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Download DodaZIP - DodaTech Global CDN</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="https://dodatech.com/favicon.ico" type="image/x-icon">
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #070b14; color: #f8fafc; margin: 0; padding: 40px 20px; display: flex; justify-content: center; align-items: center; min-height: 85vh; }
+    .card { max-width: 640px; width: 100%; background: #0f172a; border: 1px solid #1e2e4b; border-radius: 20px; padding: 40px; box-shadow: 0 15px 35px rgba(0,0,0,0.6); text-align: center; }
+    .logo-badge { display: inline-flex; align-items: center; justify-content: center; width: 72px; height: 72px; border-radius: 18px; background: linear-gradient(135deg, #0756C9, #168BFF); color: white; font-size: 36px; margin-bottom: 16px; box-shadow: 0 8px 20px rgba(22,139,255,0.3); }
+    h1 { margin: 0 0 8px 0; font-size: 26px; color: #f8fafc; font-weight: 800; }
+    p.subtitle { color: #94a3b8; line-height: 1.6; font-size: 14px; margin-bottom: 24px; }
+    .badge { display: inline-block; font-size: 11px; font-weight: 700; text-transform: uppercase; padding: 5px 14px; border-radius: 9999px; background: #0c4a6e; color: #7dd3fc; border: 1px solid #0284c7; margin-bottom: 24px; }
+    .download-grid { display: grid; grid-template-columns: 1fr; gap: 14px; margin-bottom: 24px; }
+    .btn-main { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 18px 24px; border-radius: 14px; text-decoration: none; font-weight: 700; font-size: 16px; background: linear-gradient(135deg, #0756C9, #168BFF); color: #ffffff; transition: all 0.2s ease; box-shadow: 0 4px 15px rgba(7,86,201,0.35); }
+    .btn-main:hover { transform: translateY(-2px); box-shadow: 0 6px 22px rgba(22,139,255,0.5); }
+    .btn-secondary { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 12px 20px; border-radius: 12px; text-decoration: none; font-weight: 600; font-size: 14px; background: #1e293b; color: #cbd5e1; border: 1px solid #334155; transition: all 0.2s ease; }
+    .btn-secondary:hover { background: #334155; color: #ffffff; }
+    .info-box { background: #0a0f1d; border: 1px solid #1e2e4b; border-radius: 12px; padding: 16px; font-size: 12px; color: #cbd5e1; text-align: left; line-height: 1.6; margin-bottom: 24px; }
+    .info-box strong { color: #38bdf8; }
+    .checksum-box { background: #0a0f1d; border: 1px solid #1e2e4b; border-radius: 12px; padding: 14px; font-size: 11px; color: #94a3b8; text-align: left; word-break: break-all; margin-bottom: 24px; }
+    .checksum-box code { color: #38bdf8; font-family: monospace; font-weight: 600; }
+    .links { display: flex; justify-content: center; gap: 20px; font-size: 13px; font-weight: 600; flex-wrap: wrap; }
+    .links a { color: #38bdf8; text-decoration: none; }
+    .links a:hover { text-decoration: underline; }
+    .footer { margin-top: 28px; font-size: 11px; color: #64748b; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="logo-badge">🛡️</div>
+    <h1>DodaZIP</h1>
+    <div class="badge">Version 0.2.0 (Official Production Release)</div>
+    <p class="subtitle">Next-generation high-performance archive manager with Reed-Solomon self-healing error correction, Argon2id + XChaCha20-Poly1305 vault encryption, FastCDC content-defined chunking, and multi-threaded compression.</p>
+
+    <div class="download-grid">
+      <a class="btn-main" href="https://updates.dodatech.com/dodazip/releases/windows/DodaZip-Setup-v0.2.0.exe" download>
+        <span style="font-size: 22px;">🪟</span>
+        <span>Download DodaZip-Setup-v0.2.0.exe (Windows 64-bit)</span>
+      </a>
+      <a class="btn-secondary" href="https://updates.dodatech.com/dodazip/releases/windows/DodaZip-v0.2.0-windows-x64-portable.zip" download>
+        <span style="font-size: 18px;">📦</span>
+        <span>Download DodaZip Portable Edition (.zip)</span>
+      </a>
+    </div>
+
+    <div class="info-box">
+      <strong>Release Highlights &bull; Version 0.2.0:</strong><br>
+      • Self-Healing Parity: Reed-Solomon erasure coding reconstructs damaged archives<br>
+      • Cryptographic Vault: Argon2id key derivation + XChaCha20-Poly1305 authenticated encryption<br>
+      • Multi-Threaded Compression: Parallel LZMA2, Zstandard, and LZ4 compression engines<br>
+      • Windows Shell Integration: Modern Explorer context menus &amp; multi-tab acrylic interface
+    </div>
+
+    <div class="checksum-box">
+      <strong>Distribution Manifest Endpoint:</strong><br>
+      <code>https://updates.dodatech.com/dodazip/latest.json</code><br><br>
+      <strong>Installer SHA-256:</strong><br>
+      <code>87be46dc27e5719fb39f9441efa66abf82a4934eca8063de3bcb6649b402d70f</code><br><br>
+      <strong>Portable ZIP SHA-256:</strong><br>
+      <code>f7ae18f792aad6623fde595da71d1379bb1d946951c944338f9252022e2205d8</code>
+    </div>
+
+    <div class="links">
+      <a href="https://dodatech.com/software/dodazip/" target="_blank" rel="noopener noreferrer">Product Overview &rarr;</a>
+      <a href="https://dodatech.com/docs/dodazip/" target="_blank" rel="noopener noreferrer">Documentation &rarr;</a>
+      <a href="https://github.com/dodatechcom/dodazip" target="_blank" rel="noopener noreferrer">GitHub Repository &rarr;</a>
+      <a href="https://dodatech.com" target="_blank" rel="noopener noreferrer">DodaTech Home &rarr;</a>
+    </div>
+
+    <div class="footer">
+      &copy; 2026 DodaTech. All rights reserved.
+    </div>
+  </div>
+</body>
+</html>

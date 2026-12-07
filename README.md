@@ -60,8 +60,11 @@ Traditional compression software was created decades ago when storage was expens
 
 ## 🚀 Key Features
 
-### 🛡️ 1. Self-Healing Archives (`.dzip`)
-Never lose family photos, financial backups, or confidential records to silent drive rot or damaged sectors. DodaZip's native `.dzip` format stores integrated **Reed-Solomon erasure coding parity shards**. When opening or verifying an archive, if corruption is detected, DodaZip mathematically reconstructs damaged sectors on the fly.
+### 🛡️ 1. Self-Healing Archives & Data Salvage (`.dzip`)
+Never lose family photos, financial backups, or confidential records to silent drive rot, bad sectors, or disk degradation:
+* **On-the-Fly Self-Healing**: DodaZip's native `.dzip` format stores integrated **Reed-Solomon erasure coding parity shards**. When opening or verifying an archive, bit-rot and corrupted sectors are mathematically reconstructed in memory on the fly.
+* **Fault-Tolerant Data Salvage**: If an archive with multiple files suffers catastrophic damage to one file, DodaZip **does not abort**. It salvages and extracts every healthy file to disk and reports which specific file was damaged, rather than leaving the user with zero data.
+* **Dedicated Repair Archive Tool**: One-click **Tools → Repair Archive...** reconstructs damaged blocks using parity records and outputs a clean, restored `<name>_repaired.dzip`.
 
 ### 🧬 2. Cross-File Deduplication (FastCDC)
 Backing up multiple versions of folders, projects, or documents? Traditional archivers compress redundant files repeatedly. DodaZip slices data using **FastCDC (Fast Content-Defined Chunking)** with BLAKE3 hashing. Identical blocks across different files are compressed and stored only once, saving **40% to 90% space** on iterative backups.
@@ -69,11 +72,16 @@ Backing up multiple versions of folders, projects, or documents? Traditional arc
 ### 🔒 3. Military-Grade Cryptographic Vault
 * **KDF:** Key derivation is powered by **Argon2id** (winner of the Password Hashing Competition), making offline dictionary and brute-force attacks computationally infeasible on consumer GPUs and cloud cracking rigs.
 * **AEAD:** Data chunks and directory metadata are sealed with **XChaCha20-Poly1305** authenticated encryption with unique 24-byte nonces generated directly from the OS CSPRNG.
+* **Exact Error Reporting**: Clear distinction between an incorrect password (`"Incorrect password. Please verify and try again."`) and actual disk damage (`"Archive data is corrupted on disk"`).
 
-### 🪓 4. 3-Pass DoD File Shredder
+### ⚡ 4. Multi-Core Parallel Engine & Instant Cancellation
+* **Rayon Parallelism**: Multi-threaded compression, encryption, and ECC parity generation maximize high-core modern CPUs.
+* **Real-time Cancellation**: Stop long-running archive tasks at any moment with the Esc key or Cancel button.
+
+### 🪓 5. 3-Pass DoD File Shredder
 When users encrypt sensitive files into an archive and delete the original source files, normal Windows deletion leaves the plaintext raw data on disk sectors where recovery tools (like Recuva) can easily retrieve it. DodaZip includes an integrated **DoD 5220.22-M 3-Pass Secure Shredder** that physically overwrites file blocks with binary zeros, binary ones, and cryptographic noise, while scrambling NTFS file table metadata before unlinking.
 
-### 🧠 5. Smart Unpack & Threat Shield
+### 🧠 6. Smart Unpack & Threat Shield
 * **Smart Unpack:** Avoids the dreaded "desktop explosion" when extracting archives that contain dozens of loose files. DodaZip inspects the archive structure: single-root archives unpack cleanly, while multi-root archives are automatically wrapped in a neat subfolder.
 * **Threat Shield:** Automatically detects and alerts users to potentially dangerous files inside foreign archives, such as executables, batch scripts, and deceptive double extensions (e.g., `invoice.pdf.exe`).
 

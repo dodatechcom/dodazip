@@ -3,7 +3,7 @@ import { safeInvoke as invoke } from '../utils/tauriBridge'
 import { IconCpu, IconSpeed, IconRefresh, IconX, IconLoader } from './Icons'
 
 interface BenchmarkResult {
-  cpu_brand: String
+  cpu_brand: string
   cpu_cores: number
   data_size_mb: number
   compress_speed_mbs: number
@@ -46,8 +46,14 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose 
     return { label: 'Standard', color: '#6b7280', bg: 'rgba(107, 114, 128, 0.12)' }
   }
 
+  const handleClose = () => {
+    if (!running) {
+      onClose()
+    }
+  }
+
   return (
-    <div className="modal-backdrop-acrylic" onClick={onClose} style={{ zIndex: 1200 }}>
+    <div className="modal-backdrop-acrylic" onClick={handleClose} style={{ zIndex: 1200 }}>
       <div
         className="modal-window-modern"
         style={{ maxWidth: 620, width: '92%' }}
@@ -58,9 +64,9 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose 
           <div className="modal-win-title">
             <div
               className="modal-win-icon-badge"
-              style={{ background: 'rgba(37, 99, 235, 0.1)', color: '#2563eb' }}
+              style={{ background: '#EDF5FD', border: '1px solid #C8DDF4' }}
             >
-              <IconSpeed size={22} />
+              <img src="/icons/ribbon/benchmark.png" alt="Benchmark" style={{ width: 26, height: 26, objectFit: 'contain' }} />
             </div>
             <div>
               <span className="modal-win-title-text" style={{ fontSize: 16 }}>
@@ -71,7 +77,13 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose 
               </span>
             </div>
           </div>
-          <button className="modal-win-close-btn" onClick={onClose} title="Close">
+          <button
+            className="modal-win-close-btn"
+            onClick={handleClose}
+            title={running ? 'Benchmark is running...' : 'Close'}
+            disabled={running}
+            style={{ opacity: running ? 0.4 : 1, cursor: running ? 'not-allowed' : 'pointer' }}
+          >
             <IconX size={16} />
           </button>
         </div>
@@ -84,16 +96,16 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose 
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              background: 'var(--bg-main, #f8fafc)',
+              background: '#F4F7FC',
               padding: '10px 14px',
               borderRadius: 8,
-              border: '1px solid var(--border-light, #e2e8f0)',
+              border: '1px solid #DCE5F2',
               flexWrap: 'wrap',
               gap: 10,
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-secondary)' }}>
+              <span style={{ fontSize: 13, fontWeight: 600, color: '#17243A' }}>
                 Test Buffer Size:
               </span>
               <div style={{ display: 'flex', gap: 6 }}>
@@ -104,14 +116,15 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose 
                     onClick={() => setDataSizeMb(size)}
                     disabled={running}
                     style={{
-                      padding: '4px 10px',
+                      padding: '4px 12px',
                       borderRadius: 6,
                       fontSize: 12,
                       fontWeight: 600,
                       cursor: running ? 'not-allowed' : 'pointer',
-                      border: dataSizeMb === size ? '1px solid #2563eb' : '1px solid var(--border-light)',
-                      background: dataSizeMb === size ? '#2563eb' : 'var(--bg-card, #ffffff)',
-                      color: dataSizeMb === size ? '#ffffff' : 'var(--text-primary)',
+                      border: dataSizeMb === size ? '1px solid #0756C9' : '1px solid #C8DDF4',
+                      background: dataSizeMb === size ? '#0756C9' : '#FFFFFF',
+                      color: dataSizeMb === size ? '#FFFFFF' : '#475569',
+                      boxShadow: dataSizeMb === size ? '0 2px 6px rgba(7, 86, 201, 0.25)' : 'none',
                       transition: 'all 0.15s ease',
                     }}
                   >
@@ -123,18 +136,19 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose 
 
             <button
               type="button"
-              className="dialog-btn dialog-btn-primary"
+              className="modal-btn-primary"
               onClick={handleRun}
               disabled={running}
               style={{
                 display: 'flex',
                 alignItems: 'center',
                 gap: 6,
-                padding: '6px 16px',
+                padding: '6px 18px',
                 fontSize: 13,
                 fontWeight: 600,
-                background: running ? 'var(--text-muted)' : '#2563eb',
+                background: running ? '#94A3B8' : 'linear-gradient(180deg, #168BFF 0%, #0756C9 100%)',
                 cursor: running ? 'not-allowed' : 'pointer',
+                boxShadow: '0 2px 6px rgba(7, 86, 201, 0.25)',
               }}
             >
               {running ? (
@@ -251,7 +265,7 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose 
                     {result.compress_speed_mbs.toLocaleString()} <span style={{ fontSize: 14, fontWeight: 500, color: 'var(--text-muted)' }}>MB/s</span>
                   </div>
                   <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 4 }}>
-                    Ratio: <strong>{result.compress_ratio}x</strong> ({Math.round((1 - 1 / result.compress_ratio) * 100)}% space saved)
+                    Ratio: <strong>{result.compress_ratio}x</strong> ({result.compress_ratio > 0 ? Math.round((1 - 1 / result.compress_ratio) * 100) : 0}% space saved)
                   </div>
                 </div>
 
@@ -340,27 +354,27 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose 
           {!result && !running && !error && (
             <div
               style={{
-                padding: '30px 20px',
+                padding: '36px 20px',
                 textAlign: 'center',
-                background: 'var(--bg-main, #f8fafc)',
-                border: '1px solid var(--border-light, #e2e8f0)',
-                borderRadius: 8,
+                background: '#F8FBFE',
+                border: '1px solid #DCE5F2',
+                borderRadius: 10,
               }}
             >
-              <div style={{ color: 'var(--text-muted)', marginBottom: 10 }}>
-                <IconSpeed size={36} />
+              <div style={{ marginBottom: 12 }}>
+                <img src="/icons/ribbon/benchmark.png" alt="Benchmark" style={{ width: 56, height: 56, objectFit: 'contain' }} />
               </div>
-              <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)' }}>
+              <div style={{ fontSize: 16, fontWeight: 700, color: '#092B63' }}>
                 Ready to Benchmark
               </div>
-              <div style={{ fontSize: 12, color: 'var(--text-muted)', maxWidth: 400, margin: '6px auto 16px' }}>
+              <div style={{ fontSize: 12.5, color: '#64748B', maxWidth: 440, margin: '8px auto 18px', lineHeight: 1.5 }}>
                 Click <strong>"Start Benchmark"</strong> to evaluate your CPU's multi-core compression speed, decompression throughput, and BLAKE3 hash rate.
               </div>
               <button
                 type="button"
-                className="dialog-btn dialog-btn-primary"
+                className="modal-btn-primary"
                 onClick={handleRun}
-                style={{ padding: '8px 24px', fontSize: 13, fontWeight: 600 }}
+                style={{ padding: '8px 26px', fontSize: 13, fontWeight: 600 }}
               >
                 Start Benchmark
               </button>
@@ -372,9 +386,8 @@ export const BenchmarkModal: React.FC<BenchmarkModalProps> = ({ isOpen, onClose 
         <div className="modal-win-footer" style={{ justifyContent: 'flex-end', padding: '12px 20px' }}>
           <button
             type="button"
-            className="dialog-btn dialog-btn-secondary"
+            className="modal-btn-cancel"
             onClick={onClose}
-            style={{ padding: '6px 18px', fontSize: 13 }}
           >
             Close
           </button>

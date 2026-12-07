@@ -1,5 +1,5 @@
-export const CURRENT_VERSION = '0.2.0'
-export const DEFAULT_UPDATE_SERVER = 'https://updates.dodatech.com/dodazip/latest.json'
+export const CURRENT_VERSION = '0.2.2'
+export const DEFAULT_UPDATE_SERVER = 'https://download.dodatech.com/dodazip/latest.json'
 export const GITHUB_FALLBACK_API = 'https://api.github.com/repos/dodatechcom/dodazip/releases/latest'
 
 export type PlatformOS = 'windows' | 'linux' | 'macos'
@@ -9,6 +9,7 @@ export interface UpdateInfo {
   currentVersion: string
   latestVersion: string
   downloadUrl: string
+  sha256?: string
   platform: PlatformOS
   releaseNotes?: string
   error?: string
@@ -28,7 +29,8 @@ export function detectOS(): PlatformOS {
 }
 
 /**
- * Compare two semver strings (e.g. "0.1.0" and "0.2.0" or "v0.2.1")
+ * Compare two semver strings (e.g. "0.1.0" and "0.2.0" or "v0.2.1-beta.1")
+ * Handles standard numeric components and semver prerelease precedence.
  * Returns:
  *   1 if a > b
  *  -1 if a < b
@@ -38,8 +40,11 @@ export function compareVersions(a: string, b: string): number {
   const cleanA = a.replace(/^v/i, '').trim()
   const cleanB = b.replace(/^v/i, '').trim()
 
-  const partsA = cleanA.split('.').map((p) => parseInt(p, 10) || 0)
-  const partsB = cleanB.split('.').map((p) => parseInt(p, 10) || 0)
+  const [coreA, preA] = cleanA.split('-')
+  const [coreB, preB] = cleanB.split('-')
+
+  const partsA = coreA.split('.').map((p) => parseInt(p, 10) || 0)
+  const partsB = coreB.split('.').map((p) => parseInt(p, 10) || 0)
 
   const maxLen = Math.max(partsA.length, partsB.length)
   for (let i = 0; i < maxLen; i++) {
@@ -48,6 +53,13 @@ export function compareVersions(a: string, b: string): number {
     if (numA > numB) return 1
     if (numA < numB) return -1
   }
+
+  // Prerelease precedence: standard release > prerelease
+  // e.g. 1.0.0 > 1.0.0-beta.1
+  if (!preA && preB) return 1
+  if (preA && !preB) return -1
+  if (preA && preB) return preA.localeCompare(preB)
+
   return 0
 }
 
@@ -62,23 +74,29 @@ async function fetchFromR2(url: string, currentVersion: string, os: PlatformOS):
     const latestVersion = (data.tag_name || data.version || '').replace(/^v/i, '')
     if (!latestVersion) return null
 
-    // Pick platform-specific download URL if platforms object is provided
+    // Pick platform-specific download URL and SHA-256 if platforms object is provided
     let downloadUrl = ''
+    let sha256 = data.sha256 || undefined
     if (data.platforms && data.platforms[os]) {
       const p = data.platforms[os]
       downloadUrl =
         typeof p === 'string'
           ? p
           : (p.installer || p.appImage || p.deb || p.dmg || p.downloadUrl || '')
+      if (typeof p === 'object' && p.sha256) {
+        sha256 = p.sha256
+      }
     }
 
     if (!downloadUrl) {
+      const ext = os === 'windows' ? '.exe' : os === 'linux' ? '.AppImage' : '.dmg'
+      const prefix = os === 'windows' ? 'DodaZip-Setup-v' : 'DodaZip-v'
       downloadUrl =
         data.downloadUrl ||
         data.download_url ||
         data.html_url ||
         (Array.isArray(data.assets) && data.assets[0]?.browser_download_url) ||
-        `https://updates.dodatech.com/dodazip/releases/${os}/DodaZip-Setup-v${latestVersion}.exe`
+        `https://download.dodatech.com/dodazip/releases/${os}/${prefix}${latestVersion}${ext}`
     }
 
     const releaseNotes = data.notes || data.body || data.description || ''
@@ -89,6 +107,7 @@ async function fetchFromR2(url: string, currentVersion: string, os: PlatformOS):
       currentVersion,
       latestVersion,
       downloadUrl,
+      sha256,
       platform: os,
       releaseNotes,
     }
@@ -172,7 +191,7 @@ export async function checkForUpdates(): Promise<UpdateInfo> {
       hasUpdate: false,
       currentVersion,
       latestVersion: currentVersion,
-      downloadUrl: `https://updates.dodatech.com/dodazip/releases/${os}`,
+      downloadUrl: `https://download.dodatech.com/dodazip/releases/${os}`,
       platform: os,
       error: err?.message || 'Could not connect to update servers (R2 / GitHub)',
     }

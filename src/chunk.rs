@@ -40,16 +40,45 @@ pub fn compress(data: &[u8], codec: Codec, level: CompressionLevel) -> io::Resul
 }
 
 pub fn decompress(data: &[u8], original_size: usize, codec: Codec) -> io::Result<Vec<u8>> {
+    // Defense against decompression bombs and allocation bombs:
+    // Individual archive chunks must never exceed 32MB.
+    const MAX_SAFE_CHUNK_SIZE: usize = 32 * 1024 * 1024;
+    if original_size > MAX_SAFE_CHUNK_SIZE {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("Chunk original size {} exceeds maximum 32MB safety limit", original_size),
+        ));
+    }
+
     match codec {
         Codec::Store => Ok(data.to_vec()),
-        Codec::Zstd  => zstd::decode_all(data)
-            .map_err(|e| io::Error::new(io::ErrorKind::Other, e)),
+        Codec::Zstd  => {
+            let mut decoder = zstd::stream::read::Decoder::new(data)?;
+            let mut out = Vec::with_capacity(original_size.min(8 * 1024 * 1024));
+            // Read at most original_size + 1 to detect expansion beyond declared original_size
+            let mut take = (&mut decoder).take((original_size as u64) + 1);
+            take.read_to_end(&mut out)?;
+            if out.len() != original_size {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("Decompressed size mismatch (expected {} bytes, got {})", original_size, out.len()),
+                ));
+            }
+            Ok(out)
+        }
         Codec::Lz4   => lz4_flex::decompress(data, original_size)
             .map_err(|e| io::Error::new(io::ErrorKind::Other, e)),
         Codec::Lzma2 => {
             let mut dec = xz2::read::XzDecoder::new(data);
-            let mut out = Vec::new();
-            dec.read_to_end(&mut out)?;
+            let mut out = Vec::with_capacity(original_size.min(8 * 1024 * 1024));
+            let mut take = (&mut dec).take((original_size as u64) + 1);
+            take.read_to_end(&mut out)?;
+            if out.len() != original_size {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("Decompressed size mismatch (expected {} bytes, got {})", original_size, out.len()),
+                ));
+            }
             Ok(out)
         }
     }
@@ -104,12 +133,11 @@ impl<R: Read> ChunkedReader<R> {
     }
 
     pub fn next_chunk(&mut self) -> io::Result<Option<Vec<u8>>> {
-        self.buffer.clear();
-        let mut tmp = vec![0u8; self.chunk_size];
+        self.buffer.resize(self.chunk_size, 0);
         let mut total = 0usize;
 
         while total < self.chunk_size {
-            match self.inner.read(&mut tmp[total..]) {
+            match self.inner.read(&mut self.buffer[total..]) {
                 Ok(0)                                           => break,
                 Ok(n)                                           => total += n,
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
@@ -117,7 +145,11 @@ impl<R: Read> ChunkedReader<R> {
             }
         }
 
-        if total == 0 { Ok(None) } else { Ok(Some(tmp[..total].to_vec())) }
+        if total == 0 {
+            Ok(None)
+        } else {
+            Ok(Some(self.buffer[..total].to_vec()))
+        }
     }
 }
 
@@ -285,6 +317,15 @@ mod tests {
         let d = decompress(&c, data.len(), Codec::Store).unwrap();
         assert_eq!(&d, data);
         assert_eq!(c.as_slice(), data.as_ref());
+    }
+
+    #[test]
+    fn test_decompress_bomb_rejected() {
+        let fake_data = b"small";
+        // Attempt to decompress requesting 100MB chunk size -> must be rejected
+        let res = decompress(fake_data, 100 * 1024 * 1024, Codec::Lz4);
+        assert!(res.is_err());
+        assert_eq!(res.unwrap_err().kind(), io::ErrorKind::InvalidData);
     }
 
     #[test]

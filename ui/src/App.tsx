@@ -11,11 +11,22 @@ function App() {
     const theme = resolveTheme(preferences.theme)
     document.documentElement.setAttribute('data-theme', theme)
 
-    // Global F1 shortcut: Open official DodaZip documentation
+    // Global F1 shortcut: Open official DodaZip documentation (guarded against active typing)
     const handleGlobalKey = (e: KeyboardEvent) => {
       if (e.key === 'F1') {
-        e.preventDefault()
-        safeOpenUrl('https://dodatech.com/docs/dodazip/')
+        const target = e.target as HTMLElement | null
+        const isInput = Boolean(
+          target && (
+            target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.isContentEditable ||
+            Boolean(target.closest('input, textarea, [contenteditable="true"]'))
+          )
+        )
+        if (!isInput) {
+          e.preventDefault()
+          safeOpenUrl('https://dodatech.com/docs/dodazip/')
+        }
       }
     }
     window.addEventListener('keydown', handleGlobalKey)

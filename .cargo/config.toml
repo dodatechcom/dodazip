@@ -1,0 +1,3 @@
+[build]
+target-dir = "D:/temp/dodazip/cargo-target"
+rustflags = ["-L", "C:/Users/admin/scoop/apps/gcc/current/x86_64-w64-mingw32/lib"]

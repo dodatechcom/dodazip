@@ -23,22 +23,36 @@ def get_signature_key(key, date_stamp, region_name, service_name):
     return k_signing
 
 def upload_file_to_r2(file_path, bucket_name, object_key, content_type='application/json'):
-    env_file = r'C:\projects\My-Files\cloudflare-r2.env'
-    alt_env = r'C:\projects\My-Files\cloudflare.env'
+    candidate_paths = [
+        os.environ.get('CLOUDFLARE_R2_ENV', ''),
+        os.environ.get('CLOUDFLARE_ENV_FILE', ''),
+        r'C:\projects\My-Files\cloudflare-r2.env',
+        r'C:\projects\My-Files\cloudflare.env',
+        '/mnt/c/projects/My-Files/cloudflare-r2.env',
+        '/mnt/c/projects/My-Files/cloudflare.env',
+        os.path.expanduser('~/.cloudflare-r2.env'),
+        os.path.expanduser('~/.cloudflare.env'),
+        os.path.expanduser('~/.config/cloudflare-r2.env'),
+    ]
     
     cfg = {}
-    for p in [alt_env, env_file]:
-        if os.path.exists(p):
+    for p in candidate_paths:
+        if p and os.path.exists(p):
             with open(p, 'r', encoding='utf-8') as f:
                 for line in f:
                     line = line.strip()
                     if line and not line.startswith('#') and '=' in line:
                         k, v = line.split('=', 1)
                         cfg[k.strip()] = v.strip()
+            break
 
-    account_id = cfg.get('CF_ACCOUNT_ID') or cfg.get('CLOUDFLARE_ACCOUNT_ID')
-    access_key = cfg.get('CF_R2_ACCESS_KEY_ID') or cfg.get('R2_ACCESS_KEY_ID')
-    secret_key = cfg.get('CF_R2_SECRET_ACCESS_KEY') or cfg.get('R2_SECRET_ACCESS_KEY')
+    account_id = os.environ.get('CF_ACCOUNT_ID') or os.environ.get('CLOUDFLARE_ACCOUNT_ID') or cfg.get('CF_ACCOUNT_ID') or cfg.get('CLOUDFLARE_ACCOUNT_ID')
+    access_key = os.environ.get('CF_R2_ACCESS_KEY_ID') or os.environ.get('R2_ACCESS_KEY_ID') or cfg.get('CF_R2_ACCESS_KEY_ID') or cfg.get('R2_ACCESS_KEY_ID')
+    secret_key = os.environ.get('CF_R2_SECRET_ACCESS_KEY') or os.environ.get('R2_SECRET_ACCESS_KEY') or cfg.get('CF_R2_SECRET_ACCESS_KEY') or cfg.get('R2_SECRET_ACCESS_KEY')
+
+    if not account_id:
+        print("[ERROR] Missing Cloudflare Account ID (CF_ACCOUNT_ID or CLOUDFLARE_ACCOUNT_ID).")
+        return False
 
     if not access_key or not secret_key:
         print("[ERROR] Missing R2 S3 Credentials (CF_R2_ACCESS_KEY_ID and CF_R2_SECRET_ACCESS_KEY).")
@@ -120,7 +134,8 @@ def upload_file_to_r2(file_path, bucket_name, object_key, content_type='applicat
         return False
 
 if __name__ == '__main__':
-    src = sys.argv[1] if len(sys.argv) > 1 else r'C:\projects\DodaZip\R2Bucket\latest.json'
+    default_src = os.path.normpath(os.path.join(os.path.dirname(__file__), '..', 'R2Bucket', 'latest.json'))
+    src = sys.argv[1] if len(sys.argv) > 1 else default_src
     key = sys.argv[2] if len(sys.argv) > 2 else 'dodazip/latest.json'
     bucket = sys.argv[3] if len(sys.argv) > 3 else 'dodatech-updates'
     ctype = 'application/json' if src.endswith('.json') else 'application/octet-stream'
