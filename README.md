@@ -20,18 +20,26 @@
 ---
 
 <p align="center">
-  <a href="https://github.com/dodatechcom/dodazip/releases/download/v0.2.0/DodaZip-Setup-v0.2.0.exe">
+  <a href="https://github.com/dodatechcom/dodazip/releases/download/v0.2.2/DodaZip-Setup-v0.2.2.exe">
     <img src="https://img.shields.io/badge/Download-Windows%20Installer%20(.exe)-2563eb?style=for-the-badge&logo=windows&logoColor=white" alt="Download Installer" />
   </a>
   &nbsp;&nbsp;
-  <a href="https://github.com/dodatechcom/dodazip/releases/download/v0.2.0/DodaZip-v0.2.0-windows-x64-portable.zip">
+  <a href="https://github.com/dodatechcom/dodazip/releases/download/v0.2.2/DodaZip-v0.2.2-windows-x64-portable.zip">
     <img src="https://img.shields.io/badge/Download-Portable%20Edition%20(.zip)-475569?style=for-the-badge&logo=archive&logoColor=white" alt="Download Portable" />
   </a>
+</p>
+
+<p align="center">
+  <img src="docs/images/dodazip-screenshot.webp" alt="DodaZip Desktop Acrylic User Interface" width="900" />
 </p>
 
 ---
 
 ## 💡 Why DodaZip?
+
+<p align="center">
+  <img src="docs/images/dodazip-why-dzip.webp" alt="Why Replace Legacy .ZIP with .DZIP for Backups" width="900" />
+</p>
 
 Traditional compression software was created decades ago when storage was expensive and cyber threats were simple:
 * **7-Zip** (1999) has strong compression, but its interface is frozen in the Windows 98 era, it uses legacy PBKDF2 encryption (easily cracked with modern GPU clusters), and **it provides zero self-healing**—a single flipped byte corrupts your entire archive forever.
@@ -42,6 +50,10 @@ Traditional compression software was created decades ago when storage was expens
 ---
 
 ## ⚡ Feature Comparison Matrix
+
+<p align="center">
+  <img src="docs/images/dodazip-comparison.webp" alt="DodaZIP vs 7-Zip vs Windows Built-in ZIP" width="900" />
+</p>
 
 | Feature | 🛡️ **DodaZip** | 📦 **7-Zip** | 🪟 **Windows Built-in ZIP** |
 | :--- | :---: | :---: | :---: |
@@ -59,6 +71,10 @@ Traditional compression software was created decades ago when storage was expens
 ---
 
 ## 🚀 Key Features
+
+<p align="center">
+  <img src="docs/images/dodazip-features.webp" alt="DodaZIP 3D Features Overview" width="900" />
+</p>
 
 ### 🛡️ 1. Self-Healing Archives & Data Salvage (`.dzip`)
 Never lose family photos, financial backups, or confidential records to silent drive rot, bad sectors, or disk degradation:
