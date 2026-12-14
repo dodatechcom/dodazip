@@ -298,6 +298,9 @@ fn compress_command(
     use std::fs::File;
     use std::time::Instant;
 
+    let expanded_inputs = expand_input_globs(inputs, Some(output))?;
+    let inputs = expanded_inputs.as_slice();
+
     let fmt = detect_format(output);
     if fmt != "dzip" {
         if password.is_some() {
@@ -421,10 +424,12 @@ fn compress_foreign(output: &PathBuf, fmt: &str, inputs: &[PathBuf]) -> Result<(
             let mut zip = zip::ZipWriter::new(file);
             for input in inputs {
                 let path = Path::new(input);
-                let name = path.file_name().unwrap().to_string_lossy().to_string();
                 if path.is_dir() {
-                    add_dir_to_zip(&mut zip, path, &name)?;
+                    let prefix = archive_entry_name(path).unwrap_or_default();
+                    add_dir_to_zip(&mut zip, path, &prefix)?;
                 } else {
+                    let name = archive_entry_name(path)
+                        .with_context(|| format!("Invalid file path: {:?}", path))?;
                     let opts = get_optimal_zip_options(path);
                     zip.start_file(&name, opts)?;
                     let mut f = File::open(path)?;
@@ -437,10 +442,12 @@ fn compress_foreign(output: &PathBuf, fmt: &str, inputs: &[PathBuf]) -> Result<(
             let mut sevenz = sevenz_rust::SevenZWriter::create(output)?;
             for input in inputs {
                 let path = Path::new(input);
-                let name = path.file_name().unwrap().to_string_lossy().to_string();
                 if path.is_dir() {
-                    add_dir_to_7z(&mut sevenz, path, &name)?;
+                    let prefix = archive_entry_name(path).unwrap_or_default();
+                    add_dir_to_7z(&mut sevenz, path, &prefix)?;
                 } else {
+                    let name = archive_entry_name(path)
+                        .with_context(|| format!("Invalid file path: {:?}", path))?;
                     let entry = sevenz_rust::SevenZArchiveEntry::from_path(path, name);
                     sevenz.push_archive_entry(entry, Some(File::open(path)?))?;
                 }
@@ -450,30 +457,14 @@ fn compress_foreign(output: &PathBuf, fmt: &str, inputs: &[PathBuf]) -> Result<(
         "tar" => {
             let file = File::create(output)?;
             let mut builder = tar::Builder::new(file);
-            for input in inputs {
-                let path = Path::new(input);
-                let name = path.file_name().unwrap().to_string_lossy().to_string();
-                if path.is_dir() {
-                    builder.append_dir_all(&name, path)?;
-                } else {
-                    builder.append_path_with_name(path, &name)?;
-                }
-            }
+            write_tar_inputs(&mut builder, inputs)?;
             builder.finish()?;
         }
         "tar.gz" => {
             let file = File::create(output)?;
             let encoder = flate2::write::GzEncoder::new(file, flate2::Compression::default());
             let mut builder = tar::Builder::new(encoder);
-            for input in inputs {
-                let path = Path::new(input);
-                let name = path.file_name().unwrap().to_string_lossy().to_string();
-                if path.is_dir() {
-                    builder.append_dir_all(&name, path)?;
-                } else {
-                    builder.append_path_with_name(path, &name)?;
-                }
-            }
+            write_tar_inputs(&mut builder, inputs)?;
             let encoder = builder.into_inner()?;
             encoder.finish()?;
         }
@@ -481,15 +472,7 @@ fn compress_foreign(output: &PathBuf, fmt: &str, inputs: &[PathBuf]) -> Result<(
             let file = File::create(output)?;
             let encoder = bzip2::write::BzEncoder::new(file, bzip2::Compression::default());
             let mut builder = tar::Builder::new(encoder);
-            for input in inputs {
-                let path = Path::new(input);
-                let name = path.file_name().unwrap().to_string_lossy().to_string();
-                if path.is_dir() {
-                    builder.append_dir_all(&name, path)?;
-                } else {
-                    builder.append_path_with_name(path, &name)?;
-                }
-            }
+            write_tar_inputs(&mut builder, inputs)?;
             let encoder = builder.into_inner()?;
             encoder.finish()?;
         }
@@ -497,15 +480,7 @@ fn compress_foreign(output: &PathBuf, fmt: &str, inputs: &[PathBuf]) -> Result<(
             let file = File::create(output)?;
             let encoder = xz2::write::XzEncoder::new(file, 6);
             let mut builder = tar::Builder::new(encoder);
-            for input in inputs {
-                let path = Path::new(input);
-                let name = path.file_name().unwrap().to_string_lossy().to_string();
-                if path.is_dir() {
-                    builder.append_dir_all(&name, path)?;
-                } else {
-                    builder.append_path_with_name(path, &name)?;
-                }
-            }
+            write_tar_inputs(&mut builder, inputs)?;
             let encoder = builder.into_inner()?;
             encoder.finish()?;
         }
@@ -566,6 +541,127 @@ fn get_optimal_zip_options<'a>(path: &Path) -> zip::write::FileOptions<'a, ()> {
     }
 }
 
+/// Match a filename against a simple `*` / `?` wildcard pattern.
+fn wildcard_match(pattern: &str, text: &str) -> bool {
+    #[cfg(windows)]
+    let (p_chars, t_chars): (Vec<char>, Vec<char>) = (
+        pattern.to_lowercase().chars().collect(),
+        text.to_lowercase().chars().collect(),
+    );
+    #[cfg(not(windows))]
+    let (p_chars, t_chars): (Vec<char>, Vec<char>) =
+        (pattern.chars().collect(), text.chars().collect());
+
+    let (mut pi, mut ti) = (0usize, 0usize);
+    let (mut star_pi, mut star_ti) = (None, 0usize);
+
+    while ti < t_chars.len() {
+        if pi < p_chars.len() && (p_chars[pi] == '?' || p_chars[pi] == t_chars[ti]) {
+            pi += 1;
+            ti += 1;
+        } else if pi < p_chars.len() && p_chars[pi] == '*' {
+            star_pi = Some(pi);
+            star_ti = ti;
+            pi += 1;
+        } else if let Some(sp) = star_pi {
+            pi = sp + 1;
+            star_ti += 1;
+            ti = star_ti;
+        } else {
+            return false;
+        }
+    }
+    while pi < p_chars.len() && p_chars[pi] == '*' {
+        pi += 1;
+    }
+    pi == p_chars.len()
+}
+
+/// Expand `*` / `?` wildcard patterns in CLI inputs (needed on Windows where the shell does not glob).
+fn expand_input_globs(inputs: &[PathBuf], output: Option<&Path>) -> Result<Vec<PathBuf>> {
+    let mut expanded = Vec::new();
+    let out_canon = output.and_then(|o| std::fs::canonicalize(o).ok());
+
+    for input in inputs {
+        let s = input.to_string_lossy();
+        if !s.contains('*') && !s.contains('?') {
+            expanded.push(input.clone());
+            continue;
+        }
+
+        let parent = match input.parent() {
+            Some(p) if !p.as_os_str().is_empty() => p,
+            _ => Path::new("."),
+        };
+        let pattern = input
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| s.to_string());
+
+        let mut matches = Vec::new();
+        for entry in std::fs::read_dir(parent)
+            .with_context(|| format!("Failed to read directory for pattern {:?}", input))?
+        {
+            let entry = entry?;
+            let fname = entry.file_name();
+            let fname_str = fname.to_string_lossy();
+            if wildcard_match(&pattern, &fname_str) {
+                let p = entry.path();
+                if let Some(ref oc) = out_canon {
+                    if std::fs::canonicalize(&p).ok().as_ref() == Some(oc) {
+                        continue;
+                    }
+                }
+                matches.push(p);
+            }
+        }
+        matches.sort();
+        if matches.is_empty() {
+            anyhow::bail!("No files matched pattern: {}", s);
+        }
+        expanded.extend(matches);
+    }
+
+    Ok(expanded)
+}
+
+/// Determine the archive entry prefix/name for an input path without panicking on `.` or `..`.
+fn archive_entry_name(path: &Path) -> Option<String> {
+    let s = path.to_string_lossy();
+    let trimmed = s.trim_end_matches(|c| c == '/' || c == '\\');
+    if trimmed == "." || trimmed.is_empty() {
+        return None;
+    }
+    if let Some(name) = path.file_name() {
+        let n = name.to_string_lossy().to_string();
+        if n == "." {
+            return None;
+        }
+        return Some(n);
+    }
+    std::fs::canonicalize(path)
+        .ok()
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
+}
+
+fn write_tar_inputs<W: std::io::Write>(
+    builder: &mut tar::Builder<W>,
+    inputs: &[PathBuf],
+) -> Result<()> {
+    for input in inputs {
+        let path = Path::new(input);
+        if path.is_dir() {
+            let prefix = archive_entry_name(path).unwrap_or_default();
+            builder.append_dir_all(&prefix, path)?;
+        } else {
+            let name = archive_entry_name(path)
+                .with_context(|| format!("Invalid file path: {:?}", path))?;
+            builder.append_path_with_name(path, &name)?;
+        }
+    }
+    Ok(())
+}
+
 fn add_dir_to_zip<W: std::io::Write + std::io::Seek>(
     zip: &mut zip::ZipWriter<W>,
     dir: &Path,
@@ -573,8 +669,17 @@ fn add_dir_to_zip<W: std::io::Write + std::io::Seek>(
 ) -> Result<()> {
     for entry in walkdir::WalkDir::new(dir) {
         let entry = entry?;
-        let rel = entry.path().strip_prefix(dir).unwrap();
-        let name = Path::new(prefix).join(rel).to_string_lossy().replace('\\', "/");
+        let rel = entry.path().strip_prefix(dir).unwrap_or(entry.path());
+        let name = if prefix.is_empty() {
+            rel.to_string_lossy().replace('\\', "/")
+        } else if rel.as_os_str().is_empty() {
+            prefix.to_string()
+        } else {
+            Path::new(prefix).join(rel).to_string_lossy().replace('\\', "/")
+        };
+        if name.is_empty() {
+            continue;
+        }
         if entry.file_type().is_dir() {
             let dir_opts = zip::write::FileOptions::<()>::default();
             zip.add_directory(&name, dir_opts)?;
@@ -596,8 +701,12 @@ fn add_dir_to_7z(
     for entry in walkdir::WalkDir::new(dir) {
         let entry = entry?;
         if entry.file_type().is_dir() { continue; }
-        let rel = entry.path().strip_prefix(dir).unwrap();
-        let name = Path::new(prefix).join(rel).to_string_lossy().replace('\\', "/");
+        let rel = entry.path().strip_prefix(dir).unwrap_or(entry.path());
+        let name = if prefix.is_empty() {
+            rel.to_string_lossy().replace('\\', "/")
+        } else {
+            Path::new(prefix).join(rel).to_string_lossy().replace('\\', "/")
+        };
         let e = sevenz_rust::SevenZArchiveEntry::from_path(entry.path(), name);
         sevenz.push_archive_entry(e, Some(File::open(entry.path())?))?;
     }
@@ -611,6 +720,7 @@ fn add_directory_tracking_size(
     dir:     &PathBuf,
 ) -> Result<u64> {
     let mut total = 0u64;
+    let strip_root = archive_entry_name(dir).is_none();
     for entry in walkdir::WalkDir::new(dir) {
         let entry = entry.with_context(|| format!("Error walking {:?}", dir))?;
         if entry.file_type().is_file() {
@@ -618,13 +728,22 @@ fn add_directory_tracking_size(
                 .with_context(|| format!("Failed to read metadata for {:?}", entry.path()))?;
             total += meta.len();
 
-            let base = dir.parent().unwrap_or(dir);
-            let rel_path = entry
-                .path()
-                .strip_prefix(base)
-                .unwrap_or(entry.path())
-                .to_string_lossy()
-                .replace('\\', "/");
+            let rel_path = if strip_root {
+                entry
+                    .path()
+                    .strip_prefix(dir)
+                    .unwrap_or(entry.path())
+                    .to_string_lossy()
+                    .replace('\\', "/")
+            } else {
+                let base = dir.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(dir);
+                entry
+                    .path()
+                    .strip_prefix(base)
+                    .unwrap_or(entry.path())
+                    .to_string_lossy()
+                    .replace('\\', "/")
+            };
 
             builder.add_file(entry.path(), Some(&rel_path))?;
             println!("    Added: {}", rel_path);
@@ -740,7 +859,7 @@ fn list_tarxz_entries(path: &Path) -> Result<Vec<(String, u64)>> {
 }
 
 fn list_gz_entry(path: &Path) -> Result<Vec<(String, u64)>> {
-    let name = path.file_name().unwrap().to_string_lossy().to_string();
+    let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
     let base = name.strip_suffix(".gz").unwrap_or(&name).to_string();
     let file = std::fs::File::open(path)?;
     let mut decoder = flate2::read::GzDecoder::new(file);
@@ -750,7 +869,7 @@ fn list_gz_entry(path: &Path) -> Result<Vec<(String, u64)>> {
 }
 
 fn list_bz2_entry(path: &Path) -> Result<Vec<(String, u64)>> {
-    let name = path.file_name().unwrap().to_string_lossy().to_string();
+    let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
     let base = name.strip_suffix(".bz2").unwrap_or(&name).to_string();
     let file = std::fs::File::open(path)?;
     let mut decoder = bzip2::read::BzDecoder::new(file);
@@ -760,7 +879,7 @@ fn list_bz2_entry(path: &Path) -> Result<Vec<(String, u64)>> {
 }
 
 fn list_xz_entry(path: &Path) -> Result<Vec<(String, u64)>> {
-    let name = path.file_name().unwrap().to_string_lossy().to_string();
+    let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
     let base = name.strip_suffix(".xz").unwrap_or(&name).to_string();
     let file = std::fs::File::open(path)?;
     let mut decoder = xz2::read::XzDecoder::new(file);
@@ -897,7 +1016,7 @@ fn extract_command(output: &PathBuf, password: Option<&str>, archive: &PathBuf) 
             entry_count = count as usize;
         }
         "gz" => {
-            let name = archive.file_name().unwrap().to_string_lossy().to_string();
+            let name = archive.file_name().unwrap_or_default().to_string_lossy().to_string();
             let out_name = name.strip_suffix(".gz").unwrap_or(&name);
             let out_path = output.join(out_name);
             let mut decoder = flate2::read::GzDecoder::new(File::open(archive)?);
@@ -906,7 +1025,7 @@ fn extract_command(output: &PathBuf, password: Option<&str>, archive: &PathBuf) 
             entry_count = 1;
         }
         "bz2" => {
-            let name = archive.file_name().unwrap().to_string_lossy().to_string();
+            let name = archive.file_name().unwrap_or_default().to_string_lossy().to_string();
             let out_name = name.strip_suffix(".bz2").unwrap_or(&name);
             let out_path = output.join(out_name);
             let mut decoder = bzip2::read::BzDecoder::new(File::open(archive)?);
@@ -915,7 +1034,7 @@ fn extract_command(output: &PathBuf, password: Option<&str>, archive: &PathBuf) 
             entry_count = 1;
         }
         "xz" => {
-            let name = archive.file_name().unwrap().to_string_lossy().to_string();
+            let name = archive.file_name().unwrap_or_default().to_string_lossy().to_string();
             let out_name = name.strip_suffix(".xz").unwrap_or(&name);
             let out_path = output.join(out_name);
             let mut decoder = xz2::read::XzDecoder::new(File::open(archive)?);

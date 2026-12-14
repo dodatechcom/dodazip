@@ -59,4 +59,37 @@ This document tracks planned features, enhancements, and architectural milestone
 
 ---
 
-*Last Updated: November 2026 &bull; DodaTech Engineering*
+---
+
+## 🚀 v0.2.3+ Planned Milestone: Competitor Parity & New Rust Crates
+
+> **Release Note:** Increment version to **`v0.2.3`** before building the next installation packages (`Cargo.toml`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, `package.json`, `ui/src/utils/updateChecker.ts`, `scripts/installer.nsi`, `dodazip/latest.json`).
+
+### 1. Missing Features & Competitor Gaps to Close
+* [ ] **Windows 11 Primary Context Menu (`IExplorerCommand` / Sparse Package):** Appear directly in the top-level Windows 11 right-click menu (matching NanaZip, WinRAR, Bandizip) plus **Windows Taskbar Progress Bar (`ITaskbarList3`)**.
+* [ ] **1-Click Silent In-App Auto-Updater:** Upgrade from browser download links to silent in-app download, signature verification, and restart.
+* [ ] **In-Archive Wildcard Search & Dual-Pane Commander Mode:** Recursive wildcard filtering (`*.pdf`, `*.rs`) inside large open archives and optional side-by-side dual-pane browsing (`F9`).
+* [ ] **Batch Queue & Multi-Archive Actions:** Support *"Extract each archive to separate folder"*, *"Test all selected archives"*, and batch archive conversion.
+* [ ] **Multi-Volume Split Archives (`.7z.001`, `.zip.001`/`.z01`, `.part1.rar`):** Native creation and seamless extraction of split volumes for standard formats.
+* [ ] **In-Place Editing for `.7z` & `.dzip`:** Add, delete, or update files inside existing `.7z` and `.dzip` archives (matching `.zip` in-place editing).
+* [ ] **Full AES-256 `.zip` (WinZip AE-2) & `.7z` Interoperability:** Create and extract password-protected `.zip` and `.7z` archives compatible with 7-Zip and WinRAR.
+* [ ] **CLI (`dodazip.exe`) Format Parity:** Bring GUI-only format crates (`cab`, `cpio`, `backhand`, `delharc`, `iso9660`, `udif`, `cfb`, `ignore`) into the root `dodazip` CLI crate.
+* [ ] **Disk Image Support (`.wim`, `.vhd`/`.vhdx`, `.ext4`):** Direct inspection and extraction of Windows/Linux disk images like 7-Zip.
+* [ ] **Code Signing (SignPath.io):** Sign `.exe` installers, `dodazip-ui.exe`, `dodazip.exe`, and SFX stubs to eliminate Windows SmartScreen warnings.
+
+### 2. Useful Rust Crates to Add
+| Crate | Target | Purpose |
+| :--- | :--- | :--- |
+| **`windows`** (`windows-rs`) | GUI / Shell | Windows 11 `IExplorerCommand`, `ITaskbarList3` taskbar progress, NTFS reparse-point safety |
+| **`tauri-plugin-updater`** | GUI | Silent 1-click signed in-app self-updates |
+| **`xxhash-rust`** (`xxh3`, `xxh64`) | Core + GUI | Ultra-fast 10–30 GB/s XXH3/XXH64 checksums (7-Zip parity) & fast dedup pre-checks |
+| **`globset`** | Core + GUI | Compiled wildcard include/exclude filtering (`--include` / `--exclude`, in-archive search) |
+| **`indicatif` + `console`** | CLI | Real-time terminal progress bars, ETA, and `MB/s` throughput in `dodazip.exe` |
+| **`aes-gcm`** + `zip`/`sevenz-rust` AES features | Core + GUI | Hardware-accelerated AES-256-GCM in `.dzip` + AES-256 `.zip` / `.7z` interoperability |
+| **`zopfli`** | Core + GUI | Optional "Ultra" mode producing 3–8% smaller 100% standard DEFLATE `.zip` files |
+| **`junction`** | Core + GUI | Safe detection/handling of Windows NTFS junctions & symlinks against traversal attacks |
+| **`wim` / `fatfs` / `ext4-view`** | Core + GUI | Read/extract Windows `.wim` and Linux `.ext4`/FAT disk images |
+
+---
+
+*Last Updated: December 2026 &bull; DodaTech Engineering*

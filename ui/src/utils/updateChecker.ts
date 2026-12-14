@@ -1,4 +1,4 @@
-export const CURRENT_VERSION = '0.2.2'
+export const CURRENT_VERSION = '0.2.3'
 export const DEFAULT_UPDATE_SERVER = 'https://download.dodatech.com/dodazip/latest.json'
 export const GITHUB_FALLBACK_API = 'https://api.github.com/repos/dodatechcom/dodazip/releases/latest'
 

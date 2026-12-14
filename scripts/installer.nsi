@@ -3,7 +3,7 @@
 ; ==============================================================================
 
 !define PRODUCT_NAME "DodaZip"
-!define PRODUCT_VERSION "0.2.2"
+!define PRODUCT_VERSION "0.2.3"
 !define PRODUCT_PUBLISHER "DodaTech"
 !define PRODUCT_WEB_SITE "https://dodatech.com/docs/dodazip/"
 !define PRODUCT_APP_PATHS_KEY "Software\Microsoft\Windows\CurrentVersion\App Paths\dodazip-ui.exe"
@@ -44,7 +44,7 @@ Var State_Pkgs
 ; General
 Name "${PRODUCT_NAME} ${PRODUCT_VERSION}"
 !ifndef OUT_FILE
-  !define OUT_FILE "..\dist\DodaZip-Setup-v0.2.2.exe"
+  !define OUT_FILE "..\dist\DodaZip-Setup-v0.2.3.exe"
 !endif
 OutFile "${OUT_FILE}"
 InstallDir "$LOCALAPPDATA\Programs\${PRODUCT_NAME}"
